@@ -156,6 +156,20 @@ main{padding:16px;min-width:0}
 .tile .ph{position:absolute;inset:0;display:flex;flex-direction:column;justify-content:center;align-items:center;padding:10px;text-align:center;background:var(--panel2);font:600 1.05rem/1.2 var(--display)}
 .tile .ph span{font:400 .8rem/1.3 var(--body);color:var(--muted);margin-top:4px}
 .tile .flag{position:absolute;left:6px;top:6px;background:rgba(10,14,28,.78);color:#fff;font-size:.72rem;padding:1px 7px;border-radius:99px}
+.tile .flag.promo{background:linear-gradient(135deg,#a8791f,#e9c46a);color:#1d1606;font-weight:700}
+.tile .banflag{position:absolute;left:0;right:0;top:0;z-index:1;background:#c62828;color:#fff;font:700 .72rem/1.6 var(--body);text-align:center;text-transform:uppercase;letter-spacing:.05em;pointer-events:none}
+.tile .banflag.soon{background:#d97a1c}
+.tile.hasban .flag{top:27px}
+.banbox,.promobox{border-radius:10px;padding:8px 12px;margin:0 0 12px;font-size:.92rem;line-height:1.4}
+.banbox{font-weight:600;background:color-mix(in srgb,#c62828 14%,var(--panel));border:1px solid #c62828}
+.banbox.soon{background:color-mix(in srgb,#d97a1c 14%,var(--panel));border-color:#d97a1c}
+.promobox{background:color-mix(in srgb,#e9c46a 16%,var(--panel));border:1px solid #c9a24a}
+.versions button{position:relative}
+.versions .vp{position:absolute;left:0;right:0;bottom:0;background:#e9c46a;color:#1d1606;font:700 .62rem/1.5 var(--body);text-align:center;font-style:normal}
+.dextra{display:flex;flex-wrap:wrap;gap:6px 16px;margin-top:12px}
+.link.danger{color:#c62828}
+.bpill{display:inline-block;background:#c62828;color:#fff;font:700 .66rem/1.5 var(--body);padding:0 5px;border-radius:5px;margin-right:5px;vertical-align:1px}
+.bpill.soon{background:#d97a1c;color:#fff}
 .empty,.status{padding:40px 16px;text-align:center;color:var(--muted)}
 .status b{display:block;color:var(--text);font:600 1.3rem/1.3 var(--display);margin-bottom:6px}
 .status .bar{height:6px;max-width:320px;margin:14px auto 0;background:var(--panel2);border-radius:99px;overflow:hidden}
@@ -275,6 +289,8 @@ body.editing.nofilters .layout{--fw:52px}
 .checks li span{font-weight:700;width:16px;flex:none;text-align:center}
 .checks li.good{color:var(--text)} .checks li.good span{color:#2f9a57}
 .checks li.warn span{color:#c9822a}
+.checks li.soon span{color:#d97a1c}
+.soon{color:#d97a1c}
 .deckpanel h4{margin:16px 0 6px;font:700 1.15rem/1 var(--display)}
 .deckpanel h4 small{font:500 .82rem var(--body);color:var(--muted);margin-left:4px}
 .deckpanel h4 small.warn{color:#c9822a;font-weight:700}
@@ -594,6 +610,7 @@ a.btn{text-decoration:none;color:inherit;display:inline-block}
 
 <footer>
   <span id="dbInfo">Databáze karet: načítám…</span>
+  <span id="banInfo"></span>
   <button id="refreshBtn" type="button">Aktualizovat databázi karet</button>
   <button id="themeBtn2" type="button">Světlý / tmavý režim</button>
   <span>Kolekce jsou uložené jen v tomto prohlížeči – zálohuj je exportem (záložka Kolekce).</span>
@@ -622,6 +639,13 @@ const DOMAIN_ORDER = ['Fury','Calm','Mind','Body','Chaos','Order','Colorless'];
 const TYPE_ORDER = ['Legend','Unit','Spell','Gear','Rune','Battlefield','Token'];
 const RAR_ORDER = ['Common','Uncommon','Rare','Epic','Showcase','Promo'];
 const COST_CHIPS = ['0','1','2','3','4','5','6','7','8+'];
+// Promo karty: sety s propagačními verzemi karet (hrají se stejně jako běžná verze)
+const PROMO_SETS = {PR:'Promo karty', OPP:'Promo karty z turnajů a akcí', JDG:'Promo karty pro rozhodčí', MOJE:'Moje doplněné promo karty'};
+// Zakázané karty: aktuální seznam je v souboru bany.json vedle aplikace (stačí nahrát nový soubor na GitHub).
+// Tohle je záloha pro případ, že se soubor nepodaří načíst.
+const BAN_URL = 'bany.json';
+const BANS_DEFAULT = {"aktualizovano": "2026-11-13", "poznamka": "Oficiální seznam zakázaných karet Riftboundu (Standard a 2v2 Constructed). Karty se párují podle jména, takže ban platí pro všechny verze karty (alt art, promo, foil…).", "zdroje": ["https://riftbound.leagueoflegends.com/en-us/news/announcements/announcing-riftbounds-first-bans", "https://playriftbound.com/en-us/news/announcements/july-ban-list-updates/", "https://playriftbound.com/en-us/news/announcements/september-ban-list-updates-effective-september-18-2026/", "https://playriftbound.com/en-us/news/announcements/radiance-ban-list-updates-effective-november-23-2026/"], "karty": [{"jmeno": "Called Shot", "od": "2026-03-31", "formaty": ["standard", "2v2"]}, {"jmeno": "Draven, Vanquisher", "od": "2026-03-31", "formaty": ["standard", "2v2"]}, {"jmeno": "Fight or Flight", "od": "2026-03-31", "formaty": ["standard", "2v2"]}, {"jmeno": "Scrapheap", "od": "2026-03-31", "formaty": ["standard", "2v2"]}, {"jmeno": "Obelisk of Power", "od": "2026-03-31", "formaty": ["standard", "2v2"]}, {"jmeno": "Reaver's Row", "od": "2026-03-31", "formaty": ["standard", "2v2"]}, {"jmeno": "The Dreaming Tree", "od": "2026-03-31", "formaty": ["standard", "2v2"]}, {"jmeno": "Stealthy Pursuer", "od": "2026-07-24", "formaty": ["standard", "2v2"]}, {"jmeno": "The Arena's Greatest", "od": "2026-07-24", "formaty": ["standard", "2v2"]}, {"jmeno": "Aspirant's Climb", "od": "2026-07-24", "formaty": ["standard", "2v2"]}, {"jmeno": "Master Yi, Wuju Bladesman", "od": "2026-07-24", "formaty": ["2v2"]}, {"jmeno": "Ekko, Recurrent", "od": "2026-09-18", "formaty": ["standard", "2v2"]}, {"jmeno": "Stacked Deck", "od": "2026-09-18", "formaty": ["standard", "2v2"]}, {"jmeno": "Riven, Broken Blade", "od": "2026-11-23", "formaty": ["standard", "2v2"]}, {"jmeno": "Zhonya's Hourglass", "od": "2026-11-23", "formaty": ["standard", "2v2"]}, {"jmeno": "Stellacorn Herder", "od": "2026-11-23", "formaty": ["standard", "2v2"]}, {"jmeno": "Nocturne, Horrifying", "od": "2026-11-23", "formaty": ["standard", "2v2"]}, {"jmeno": "Rhasa the Sunderer", "od": "2026-11-23", "formaty": ["standard", "2v2"]}, {"jmeno": "Brynhir Thundersong", "od": "2026-11-23", "formaty": ["standard", "2v2"]}, {"jmeno": "Dazzling Aurora", "od": "2026-11-23", "formaty": ["standard", "2v2"]}, {"jmeno": "Baited Hook", "od": "2026-11-23", "formaty": ["standard", "2v2"]}, {"jmeno": "Emperor's Dais", "od": "2026-11-23", "formaty": ["standard", "2v2"]}, {"jmeno": "Star Spring", "od": "2026-11-23", "formaty": ["standard", "2v2"]}]};
+let BANS = BANS_DEFAULT, BANMAP = null;
 
 /* ===== Stav ===== */
 let CARDS = [];
@@ -648,6 +672,7 @@ if(!LIB || !LIB.list || !LIB.list[LIB.active]){
   save(LIB_KEY, LIB);
 }
 if(!LIB.list[LIB.main]) LIB.main = Object.keys(LIB.list)[0];
+if(!LIB.promo || typeof LIB.promo !== 'object') LIB.promo = {};   // promo verze doplněné uživatelem (karty, které v databázi chybí)
 let COLL = LIB.list[LIB.active].cards;
 const MAIN = () => LIB.list[LIB.main].cards;
 const isMainActive = () => LIB.active === LIB.main;
@@ -748,6 +773,99 @@ function dedupe(cards){
   for(const k in alias){ let t = alias[k]; while(alias[t]) t = alias[t]; alias[k] = t; }
   return {cards: [...best.values()], alias};
 }
+// Promo karty označíme a doplníme jim údaje z běžné verze (Riftcodex u nich nemá např. „Champion“)
+let BASE = [];
+function buildCards(base){
+  BASE = base;
+  const k = c => nameKey(c.name) + '|' + c.type, regular = new Map();
+  for(const c of base){
+    c.promo = !!PROMO_SETS[c.set] || c.rar==='Promo' || /\(Promo\b/i.test(c.name);
+    if(PROMO_SETS[c.set]) c.setLabel = PROMO_SETS[c.set];
+  }
+  for(const c of base) if(!c.promo && c.type!=='Token' && !regular.has(k(c))) regular.set(k(c), c);
+  for(const c of base) if(c.promo){
+    const b = regular.get(k(c)); if(!b) continue;
+    if(!c.sup) c.sup = b.sup;
+    if(!c.tags || !c.tags.length) c.tags = b.tags;
+    if(!c.dom || !c.dom.length) c.dom = b.dom;
+  }
+  return base.concat(customPromos(base));
+}
+function customPromos(base){
+  const by = new Map(base.map(c=>[c.id, c])), out = [];
+  for(const [id, p] of Object.entries(LIB.promo || {})){
+    if(!p || !p.label) continue;
+    const b = by.get(ALIAS[p.base] || p.base) || {id:p.base, name:p.name||'?', type:p.type||'Unit', rid:p.rid||'', img:p.img||'', dom:[], tags:[], text:'', fl:'', sup:'', num:0, e:null, m:null, p:null};
+    out.push({...b, id, name:`${baseName(b.name)} (Promo – ${p.label})`, set:'MOJE', setLabel:PROMO_SETS.MOJE, rar:'Promo',
+      promo:true, custom:true, base:b.id, label:p.label, alt:false, sig:false, over:false});
+  }
+  return out;
+}
+function rebuildCards(){ CARDS = buildCards(BASE); OWNMAP = null; setupFilters(); }
+function addCustomPromo(base){
+  const label = prompt(`Jak se tvoje promo verze karty „${baseName(base.name)}“ jmenuje?\n(Napiš, co je na kartě nebo odkud ji máš – např. Nexus Night, Pre-Rift, Summoner Skirmish, Regional…)`, 'Promo');
+  if(label === null) return;
+  const id = 'my:' + Date.now().toString(36) + Math.random().toString(36).slice(2,5);
+  LIB.promo[id] = {base:base.id, label:(label.trim() || 'Promo').slice(0,40), name:base.name, type:base.type, rid:base.rid, img:base.img};
+  saveLib(); rebuildCards();
+  COLL[id] = {n:1, f:0}; saveColl();
+  apply();
+  openDetail(-1, cardById(id));
+  toast('Promo verze přidána a máš ji 1×. Počet (i foil) uprav tady v detailu.');
+}
+function delCustomPromo(c){
+  if(!confirm(`Smazat doplněnou promo verzi „${c.name}“?\n\nJejí kusy se odeberou ze všech kolekcí. V balíčcích se nahradí běžnou verzí karty.`)) return;
+  for(const k in LIB.list) delete LIB.list[k].cards[c.id];
+  for(const d of Object.values(DECKS.list)){
+    for(const sec of ['main','side','runes','bfs']) if(d[sec][c.id]){ d[sec][c.base] = (d[sec][c.base]||0) + d[sec][c.id]; delete d[sec][c.id]; }
+    if(d.legend===c.id) d.legend = c.base;
+    if(d.champ===c.id) d.champ = c.base;
+  }
+  delete LIB.promo[c.id];
+  COLL = LIB.list[LIB.active].cards; saveLib(); saveDecks(); rebuildCards();
+  $('detail').close(); apply(); toast('Promo verze smazána.');
+}
+
+/* ===== Zakázané karty (ban list) ===== */
+const todayISO = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`; };
+const czDate = iso => { const [y,m,d] = String(iso).split('-'); return `${+d}. ${+m}. ${y}`; };
+const czShort = iso => { const [,m,d] = String(iso).split('-'); return `${+d}. ${+m}.`; };
+function banOf(c){
+  if(!c) return null;
+  if(!BANMAP){ BANMAP = new Map(); for(const b of (BANS && Array.isArray(BANS.karty) ? BANS.karty : [])) if(b && b.jmeno) BANMAP.set(nameKey(b.jmeno), b); }
+  const b = BANMAP.get(nameKey(c.name)); if(!b) return null;
+  const f = Array.isArray(b.formaty) && b.formaty.length ? b.formaty : ['standard','2v2'];
+  return {od:b.od||'', std:f.includes('standard'), duo:f.includes('2v2'), active:!b.od || todayISO() >= b.od};
+}
+function banText(b){
+  const fm = b.std && b.duo ? 've formátech Standard i 2v2' : b.std ? 've formátu Standard' : 'jen ve formátu 2v2 (ve Standardu se hrát smí)';
+  return b.active ? `Zakázaná ${fm}${b.od ? ` od ${czDate(b.od)}` : ''}.` : `Od ${czDate(b.od)} bude zakázaná ${fm}. Do té doby se ještě hrát smí.`;
+}
+function banTag(c){
+  const b = banOf(c); if(!b) return '';
+  const txt = !b.active ? `Ban od ${czShort(b.od)}` : b.std ? 'Zakázaná' : 'Zakázaná ve 2v2';
+  return `<span class="banflag${b.active && b.std ? '' : ' soon'}" title="${esc(banText(b))}">${txt}</span>`;
+}
+function banPill(c){
+  const b = banOf(c); if(!b || !b.std) return '';
+  return `<span class="bpill${b.active ? '' : ' soon'}" title="${esc(banText(b))}">${b.active ? 'BAN' : 'BAN ' + czShort(b.od)}</span>`;
+}
+function showBanInfo(){
+  const el = $('banInfo'); if(!el) return;
+  el.textContent = BANS?.aktualizovano ? `Seznam zakázaných karet: stav k ${czDate(BANS.aktualizovano)}` : '';
+}
+async function loadBans(){
+  try{
+    const r = await fetch(BAN_URL, {cache:'no-cache'});
+    if(!r.ok) return;
+    const j = await r.json();
+    if(!j || !Array.isArray(j.karty) || !j.karty.length) return;
+    BANS = j; BANMAP = null; showBanInfo();
+    if(!CARDS.length) return;
+    if(!$('viewDecks').hidden) renderDecks(); else if($('viewColl').hidden) apply();
+  }catch(e){}   // soubor není (nebo je aplikace otevřená z počítače) – platí záložní seznam
+}
+
 // Tokeny mají v datech typ Unit/Gear a supertyp Token – v aplikaci z nich děláme vlastní typ „Token“
 function norm(c){ if(c.sup==='Token' && c.type!=='Token'){ c.sup = c.type; c.type = 'Token'; } return c; }
 function migrateColl(alias){
@@ -829,9 +947,9 @@ async function refreshDB(silent){
   try{
     const res = await downloadAll((d,t)=>{ const b=$('pbar'); if(b) b.style.width = Math.round(d/t*100)+'%'; });
     if(!res.cards.length) throw new Error('prázdná odpověď');
-    CARDS = res.cards; EXTRA = {n:res.extra, sets:res.extraSets};
+    CARDS = buildCards(res.cards); EXTRA = {n:res.extra, sets:res.extraSets};
     migrateColl(ALIAS);
-    const ok = save(CARDS_KEY, {v:DB_VERSION, at:Date.now(), cards:CARDS, extra:EXTRA, alias:ALIAS});
+    const ok = save(CARDS_KEY, {v:DB_VERSION, at:Date.now(), cards:BASE, extra:EXTRA, alias:ALIAS});
     hideStatus(); setupFilters(); apply();
     if(!$('viewColl').hidden) renderColl();
     updateInfo(Date.now(), ok);
@@ -868,7 +986,7 @@ function setupFilters(){
   fill('fSet', [...sets.keys()].sort((a,b)=>setIdx(a)-setIdx(b)||a.localeCompare(b)).map(s=>chip(esc(sets.get(s)), s, F.sets)));
   const doms = new Set(); CARDS.forEach(c=>c.dom.forEach(d=>doms.add(d)));
   fill('fDom', ordered(doms, DOMAIN_ORDER).map(d=>chip(`<span class="dot" style="background:${DOMAIN_COLORS[d]||'#888'}"></span>${esc(d)}`, d, F.doms)));
-  fill('fType', ordered(new Set(CARDS.map(c=>c.type)), TYPE_ORDER).map(t=>chip(esc(t), t, F.types)).concat([chip('★ Champion', '@champ', F.types), chip('✦ Signature', '@sig', F.types)]));
+  fill('fType', ordered(new Set(CARDS.map(c=>c.type)), TYPE_ORDER).map(t=>chip(esc(t), t, F.types)).concat([chip('★ Champion', '@champ', F.types), chip('✦ Signature', '@sig', F.types), chip('Promo', '@promo', F.types), chip('⛔ Zakázané', '@ban', F.types)]));
   fill('fRar', ordered(new Set(CARDS.map(c=>c.rar).filter(Boolean)), RAR_ORDER).map(r=>chip(esc(r), r, F.rars)));
   fill('fEnergy', COST_CHIPS.map(v=>chip(v, v, F.energy, 'num')));
   fill('fMight', COST_CHIPS.map(v=>chip(v, v, F.might, 'num')));
@@ -891,12 +1009,12 @@ function matches(c){
   if(F.own==='mine'){ if(!tot) return false; }                 // karty z kolekce ukaž vždy, i alternativní verze
   else if(F.own==='theirs'){ if(!tot || mainTotal(c.id)) return false; }   // tahle kolekce má, moje ne
   else {
-    if(!$('variants').checked && (c.alt || c.sig || c.over)) return false;
+    if(!$('variants').checked && (c.alt || c.sig || c.over) && !c.promo) return false;   // promo verze jsou vidět vždy
     if(F.own==='missing' && tot) return false;
   }
   if(F.sets.size && !F.sets.has(c.set)) return false;
   if(F.doms.size && !c.dom.some(d=>F.doms.has(d))) return false;
-  if(F.types.size && !(F.types.has(c.type) || (F.types.has('@champ') && c.sup==='Champion') || (F.types.has('@sig') && /Signature/i.test(c.sup||'')))) return false;
+  if(F.types.size && !(F.types.has(c.type) || (F.types.has('@champ') && c.sup==='Champion') || (F.types.has('@sig') && /Signature/i.test(c.sup||'')) || (F.types.has('@promo') && c.promo) || (F.types.has('@ban') && banOf(c)))) return false;
   if(F.rars.size && !F.rars.has(c.rar)) return false;
   if(F.energy.size && !F.energy.has(costKey(c.e))) return false;
   if(F.might.size && !F.might.has(costKey(c.m))) return false;
@@ -964,13 +1082,14 @@ function qcHTML(id){
   </div>`;
 }
 function tileHTML(c, i){
-  const flag = c.sig ? 'Podpis' : c.alt ? 'Alt. art' : c.over ? 'Showcase' : '';
-  const dim = !total(c.id);
+  const flag = c.promo ? 'Promo' : c.sig ? 'Podpis' : c.alt ? 'Alt. art' : c.over ? 'Showcase' : '';
+  const dim = !total(c.id), ban = banTag(c);
   return `<div class="card${EDIT && curDeck() && isMaxed(curDeck(), c) ? ' maxed' : ''}" data-id="${esc(c.id)}">
-   <button class="tile${dim?' unowned':''}" type="button" data-i="${i}" aria-label="${esc(c.name)}">
+   <button class="tile${dim?' unowned':''}${ban?' hasban':''}" type="button" data-i="${i}" aria-label="${esc(c.name)}">
     ${c.img ? `<img src="${esc(c.img)}" alt="${esc(c.name)}" loading="lazy"${c.land?' onload="fixRot(this)"':''} onerror="this.replaceWith(Object.assign(document.createElement('div'),{className:'ph',innerHTML:this.alt}))">`
             : `<div class="ph">${esc(c.name)}<span>${esc(c.type)}</span></div>`}
-    ${flag && ($('variants').checked || F.own==='mine' || F.own==='theirs') ? `<span class="flag">${flag}</span>` : ''}
+    ${ban}
+    ${flag && (c.promo || $('variants').checked || F.own==='mine' || F.own==='theirs') ? `<span class="flag${c.promo?' promo':''}">${flag}</span>` : ''}
     <span class="own">${ownBadge(c.id)}</span>
    </button>
    ${EDIT ? `<span class="maxlbl">${esc(maxReason(curDeck(), c))}</span><span class="indeck"${deckCount(curDeck(), c.id)?'':' hidden'}>${deckCount(curDeck(), c.id)?'×'+deckCount(curDeck(), c.id):''}</span><button type="button" class="infobtn" data-info="${i}" aria-label="Detail karty">i</button>` : ''}
@@ -1049,6 +1168,8 @@ function openDetail(i, card){
     <div class="dinfo">
       <h2>${esc(c.name)}</h2>
       <div class="typeline">${esc([c.sup,c.type].filter(Boolean).join(' '))}</div>
+      ${banOf(c) ? `<div class="banbox${banOf(c).active && banOf(c).std ? '' : ' soon'}">⛔ ${esc(banText(banOf(c)))}</div>` : ''}
+      ${c.promo ? `<div class="promobox"><b>Promo verze</b>${c.custom ? ` (doplněná tebou: ${esc(c.label)})` : ''} – hraje se úplně stejně jako běžná karta, jen je vzácnější. Do limitu 3 kopií v balíčku se počítá dohromady s ostatními verzemi.${c.custom ? ' Obrázek je z běžné verze.' : ''}</div>` : ''}
       <div class="chips">${doms}</div>
       ${EDIT && curDeck() ? `<div class="ownbox"><div class="ownrow" style="grid-column:1/-1"><span>V balíčku „${esc(curDeck().name)}“</span><div class="stepper"><button type="button" id="dDeckMinus" aria-label="Odebrat z balíčku">−</button><b id="dDeckN">${deckCount(curDeck(), c.id)}</b><button type="button" id="dDeckPlus" aria-label="Přidat do balíčku">+</button></div></div></div>` : ''}
       <div class="ownbox">
@@ -1065,7 +1186,9 @@ function openDetail(i, card){
         ${c.tags.length?`<dt>Tagy</dt><dd>${esc(c.tags.join(', '))}</dd>`:''}
         ${c.art?`<dt>Ilustrace</dt><dd>${esc(c.art)}</dd>`:''}
       </dl>
-      ${versions.length>1?`<p style="margin:16px 0 0;color:var(--muted);font-size:.9rem">Verze této karty</p><div class="versions">${versions.map(v=>`<button type="button" data-id="${esc(v.id)}" aria-current="${v.id===c.id}" title="${esc(v.name)}">${v.img?`<img src="${esc(v.img)}" alt="" loading="lazy">`:''}</button>`).join('')}</div>`:''}
+      ${versions.length>1?`<p style="margin:16px 0 0;color:var(--muted);font-size:.9rem">Verze této karty${versions.some(v=>v.promo)?' (včetně promo)':''}</p><div class="versions">${versions.map(v=>`<button type="button" data-id="${esc(v.id)}" aria-current="${v.id===c.id}" title="${esc(v.name)}">${v.img?`<img src="${esc(v.img)}" alt="" loading="lazy">`:''}${v.promo?'<i class="vp">Promo</i>':''}</button>`).join('')}</div>`:''}
+      ${c.custom ? `<div class="dextra"><button type="button" class="link danger" id="dDelPromo">Smazat tuto doplněnou promo verzi</button></div>`
+        : (!c.promo && c.type!=='Token') ? `<div class="dextra"><button type="button" class="link" id="dAddPromo" title="Pro promo karty, které v databázi nejsou">+ Mám promo verzi, která tu chybí</button></div>` : ''}
       <button type="button" class="dbottom" id="dClose2">Zavřít</button>
     </div></div>
     <button class="dclose" type="button" id="dClose" aria-label="Zavřít">×</button>`;
@@ -1083,6 +1206,8 @@ function openDetail(i, card){
   $('dN').title = $('dF').title = 'Klepni a napiš počet';
   $('dN').onclick = () => editCount($('dN'), c.id, 'n', (b, v)=>{ b.textContent = v; });
   $('dF').onclick = () => editCount($('dF'), c.id, 'f', (b, v)=>{ b.textContent = v; });
+  if($('dAddPromo')) $('dAddPromo').onclick = () => addCustomPromo(c);
+  if($('dDelPromo')) $('dDelPromo').onclick = () => delCustomPromo(c);
   d.querySelectorAll('.versions button').forEach(b=>b.onclick=()=>{
     const v = CARDS.find(x=>x.id===b.dataset.id); const fi = filtered.indexOf(v);
     openDetail(fi, v);
@@ -1223,7 +1348,9 @@ function exportColl(){
   const byId = new Map(CARDS.map(c=>[c.id,c]));
   const cards = Object.entries(COLL).map(([id,o])=>{ const c = byId.get(id); return {id, rid:c?.rid||'', name:c?.name||'', set:c?.set||'', n:o.n||0, f:o.f||0}; });
   const name = collName(LIB.active);
+  const promo = {}; for(const id in COLL) if(LIB.promo[id]) promo[id] = LIB.promo[id];
   const data = {app:'riftbound-kolekce', version:1, name, exported:new Date().toISOString(), cards};
+  if(Object.keys(promo).length) data.promo = promo;   // doplněné promo verze jedou se souborem
   const blob = new Blob([JSON.stringify(data, null, 1)], {type:'application/json'});
   const a = document.createElement('a');
   const slug = name.normalize('NFD').replace(/[̀-ͯ]/g,'').replace(/[^a-z0-9]+/gi,'-').replace(/^-|-$/g,'').toLowerCase() || 'kolekce';
@@ -1242,6 +1369,11 @@ $('importFile').addEventListener('change', async e=>{
   try{ data = JSON.parse(await file.text()); }catch(err){ return toast('Soubor se nedá přečíst. Je to záloha z této aplikace?'); }
   const list = Array.isArray(data?.cards) ? data.cards : null;
   if(!list) return toast('V souboru není kolekce z této aplikace.');
+  if(data.promo && typeof data.promo === 'object'){
+    let added = 0;
+    for(const [id, p] of Object.entries(data.promo)) if(/^my:/.test(id) && p && p.label && !LIB.promo[id]){ LIB.promo[id] = {base:p.base, label:String(p.label).slice(0,40), name:p.name, type:p.type, rid:p.rid, img:p.img}; added++; }
+    if(added){ saveLib(); rebuildCards(); }
+  }
   const ids = new Set(CARDS.map(c=>c.id));
   const byRid = new Map(CARDS.filter(c=>c.rid).map(c=>[c.rid+'|'+c.name, c.id]));
   const next = {}; let unknown = 0;
@@ -1449,7 +1581,14 @@ function validate(d){
   if(badDom.size) ok(false, `Mimo domény legendy: ${[...badDom].join(', ')}`);
   if(tokens.size) ok(false, `Tokeny do balíčku nepatří: ${[...tokens].join(', ')}`);
   const bfNames = Object.keys(d.bfs).map(id=>nameKey(cardById(id)?.name)); if(new Set(bfNames).size !== bfNames.length) ok(false, 'Battlefieldy musí mít různá jména');
-  return {checks: out, legal: out.every(x=>x.good), main, runes, bfs, side};
+  // zakázané karty (ban list formátu Standard)
+  const banned = [], soon = [], seenB = new Set();
+  const banCheck = id => { const c = cardById(id), b = banOf(c); if(!b || !b.std) return; const nm = baseName(c.name); if(seenB.has(nm)) return; seenB.add(nm); if(b.active) banned.push(nm); else soon.push(`${nm} (od ${czShort(b.od)})`); };
+  if(d.legend) banCheck(d.legend);
+  for(const sec of ['main','side','runes','bfs']) for(const id in d[sec]) banCheck(id);
+  if(banned.length) ok(false, `Zakázané karty: ${banned.join(', ')}`);
+  if(soon.length) out.push({good:false, soft:true, text:`Brzy budou zakázané: ${soon.join(', ')}`});
+  return {checks: out, legal: out.every(x=>x.good || x.soft), main, runes, bfs, side};
 }
 /* --- Porovnání s kolekcí (podle jména, počítají se všechny verze karty) --- */
 // Každý balíček patří ke kolekci, pro kterou se staví (výchozí: tvoje). Smazaná kolekce → tvoje.
@@ -1609,7 +1748,8 @@ function renderDecks(){
           <small>${L ? esc(L.name) : 'bez legendy'}</small>
           <span class="colltag${deckCollId(d)!==LIB.main?' other':''}">Kolekce: ${esc(collName(deckCollId(d)))}</span>
           <span class="dc-dom">${(L?.dom||[]).map(x=>`<span class="dot" style="background:${DOMAIN_COLORS[x]||'#888'}"></span>${esc(x)}`).join(' ')}</span>
-          <span class="dc-stat ${v.legal?'good':'warn'}">${v.legal ? `✓ Podle pravidel · ${v.main}/${RULES.main}` : `! ${esc(v.checks.find(x=>!x.good)?.text || 'Neúplný')}`}${!v.legal && v.checks.filter(x=>!x.good).length>1 ? ` (+${v.checks.filter(x=>!x.good).length-1})` : ''}</span>
+          <span class="dc-stat ${v.legal?'good':'warn'}">${v.legal ? `✓ Podle pravidel · ${v.main}/${RULES.main}` : `! ${esc(v.checks.find(x=>!x.good && !x.soft)?.text || 'Neúplný')}`}${!v.legal && v.checks.filter(x=>!x.good && !x.soft).length>1 ? ` (+${v.checks.filter(x=>!x.good && !x.soft).length-1})` : ''}</span>
+          ${v.checks.filter(x=>x.soft).map(x=>`<span class="dc-stat soon">⚠ ${esc(x.text)}</span>`).join('')}
           <span class="dc-stat ${miss?'warn':'good'}">${miss ? `Chybí ti ${miss} ${plural(miss,'karta','karty','karet')}` : '✓ Máš všechny karty'}</span>
         </span>
       </div>`; }).join('')}</div>`;
@@ -1708,7 +1848,7 @@ function renderDeckPanel(){
   P.hidden = false;
   const keepScroll = P.scrollTop;
   const L = cardById(d.legend), C = cardById(d.champ), v = validate(d), miss = missingFor(d), own = ownedByName(d);
-  const bad = v.checks.filter(x=>!x.good);
+  const bad = v.checks.filter(x=>!x.good && !x.soft), soft = v.checks.filter(x=>x.soft);
   const types = {}; for(const id in d.main){ const c = cardById(id); if(c) types[c.type] = (types[c.type]||0) + d.main[id]; }
   const doms = {}; for(const id in d.main){ const c = cardById(id); if(c) (c.dom||[]).forEach(x=>doms[x]=(doms[x]||0)+d.main[id]); }
   const need = new Map(); for(const sec of ['main','side']) for(const id in d[sec]){ const k = nameKey(cardById(id)?.name); need.set(k, (need.get(k)||0) + d[sec][id]); }
@@ -1719,7 +1859,7 @@ function renderDeckPanel(){
     return `<div class="drow${lack?' lack':''}">
       <span class="cost" title="Cena">${c.e==null?'·':c.e}</span>
       <span class="tw" data-info="${esc(id)}" title="Detail karty">${c.img ? `<img class="thumb" src="${esc(c.img)}" alt="" loading="lazy">` : '<span class="thumb"></span>'}${lack?`<span class="mdot" title="Chybí ti ${lackN} ${plural(lackN,'kus','kusy','kusů')}">${lackN}</span>`:''}</span>
-      <button type="button" class="nm ${typeClass(c)}" data-rmone="${sec}|${esc(id)}" data-id="${esc(id)}" title="${esc(c.name)} – ${esc(typeLabel(c))}${lack?` – chybí ${lackN}`:''} · kliknutím odebereš 1 kus">${d.champ===id?'<span class="star" title="Zvolený champion">★</span> ':''}${esc(baseName(c.name))}</button>
+      <button type="button" class="nm ${typeClass(c)}" data-rmone="${sec}|${esc(id)}" data-id="${esc(id)}" title="${esc(c.name)} – ${esc(typeLabel(c))}${lack?` – chybí ${lackN}`:''} · kliknutím odebereš 1 kus">${d.champ===id?'<span class="star" title="Zvolený champion">★</span> ':''}${banPill(c)}${esc(baseName(c.name))}</button>
       <span class="ctr">${champ && d.champ!==id ? `<button type="button" data-champ="${esc(id)}" title="Nastavit jako zvoleného championa">☆</button>`:''}<b class="qty" title="Počet v balíčku">${n}</b></span>
     </div>`;
   };
@@ -1742,7 +1882,7 @@ function renderDeckPanel(){
           <button type="button" class="btn main" id="dpDone">Hotovo</button>
         </div>
         <div class="dp-srow">
-          ${bad.length ? `<button type="button" class="status warn" id="dpToChecks">! Nekompletní / porušuje pravidla (${bad.length})</button>` : `<div class="status good">✓ Balíček je podle pravidel</div>`}
+          ${bad.length ? `<button type="button" class="status warn" id="dpToChecks">! Nekompletní / porušuje pravidla (${bad.length})</button>` : soft.length ? `<button type="button" class="status soon" id="dpToChecks">⚠ Teď podle pravidel, ale brzy tu bude zakázaná karta</button>` : `<div class="status good">✓ Balíček je podle pravidel</div>`}
           <button type="button" class="dp-collapse" id="dpCollapse" title="Zabalit panel do strany" aria-label="Zabalit panel do strany">»</button>
         </div>
         <div class="dp-sacts">
@@ -1767,7 +1907,7 @@ function renderDeckPanel(){
       ${block('Runy', 'runes', RULES.runes)}
       ${block('Sideboard', 'side', RULES.side, true)}
       <h4 id="dpChecks">Kontrola pravidel</h4>
-      <ul class="checks">${v.checks.map(x=>`<li class="${x.good?'good':'warn'}"><span>${x.good?'✓':'!'}</span>${esc(x.text)}</li>`).join('')}</ul>
+      <ul class="checks">${v.checks.map(x=>`<li class="${x.good?'good':x.soft?'soon':'warn'}"><span>${x.good?'✓':x.soft?'⚠':'!'}</span>${esc(x.text)}</li>`).join('')}</ul>
       <h4>Křivka cen <small>hlavní balíček</small></h4>
       ${curveHTML(d)}
       <div class="dp-sum">
@@ -1955,13 +2095,14 @@ setPanel(prefs.panelOpen ?? true);
 renderCollUI();
 const cached = load(CARDS_KEY);
 if(cached && Array.isArray(cached.cards) && cached.cards.length){
-  CARDS = cached.cards.map(norm); EXTRA = cached.extra || EXTRA; migrateColl(cached.alias); setupFilters();
+  ALIAS = cached.alias || {}; CARDS = buildCards(cached.cards.map(norm)); EXTRA = cached.extra || EXTRA; migrateColl(cached.alias); setupFilters();
   if(prefs.editDeck && DECKS.list[prefs.editDeck]) enterEdit(prefs.editDeck); else apply();
   updateInfo(cached.at);
   if(cached.v !== DB_VERSION || Date.now() - (cached.at||0) > REFRESH_DAYS*864e5) refreshDB(true);   // tichá aktualizace na pozadí
 } else {
   refreshDB(false);
 }
+showBanInfo(); loadBans();
 </script>
 </body>
 </html>

@@ -1,0 +1,195 @@
+{
+ "aktualizovano": "2026-11-13",
+ "poznamka": "Oficiální seznam zakázaných karet Riftboundu (Standard a 2v2 Constructed). Karty se párují podle jména, takže ban platí pro všechny verze karty (alt art, promo, foil…).",
+ "zdroje": [
+  "https://riftbound.leagueoflegends.com/en-us/news/announcements/announcing-riftbounds-first-bans",
+  "https://playriftbound.com/en-us/news/announcements/july-ban-list-updates/",
+  "https://playriftbound.com/en-us/news/announcements/september-ban-list-updates-effective-september-18-2026/",
+  "https://playriftbound.com/en-us/news/announcements/radiance-ban-list-updates-effective-november-23-2026/"
+ ],
+ "karty": [
+  {
+   "jmeno": "Called Shot",
+   "od": "2026-03-31",
+   "formaty": [
+    "standard",
+    "2v2"
+   ]
+  },
+  {
+   "jmeno": "Draven, Vanquisher",
+   "od": "2026-03-31",
+   "formaty": [
+    "standard",
+    "2v2"
+   ]
+  },
+  {
+   "jmeno": "Fight or Flight",
+   "od": "2026-03-31",
+   "formaty": [
+    "standard",
+    "2v2"
+   ]
+  },
+  {
+   "jmeno": "Scrapheap",
+   "od": "2026-03-31",
+   "formaty": [
+    "standard",
+    "2v2"
+   ]
+  },
+  {
+   "jmeno": "Obelisk of Power",
+   "od": "2026-03-31",
+   "formaty": [
+    "standard",
+    "2v2"
+   ]
+  },
+  {
+   "jmeno": "Reaver's Row",
+   "od": "2026-03-31",
+   "formaty": [
+    "standard",
+    "2v2"
+   ]
+  },
+  {
+   "jmeno": "The Dreaming Tree",
+   "od": "2026-03-31",
+   "formaty": [
+    "standard",
+    "2v2"
+   ]
+  },
+  {
+   "jmeno": "Stealthy Pursuer",
+   "od": "2026-07-24",
+   "formaty": [
+    "standard",
+    "2v2"
+   ]
+  },
+  {
+   "jmeno": "The Arena's Greatest",
+   "od": "2026-07-24",
+   "formaty": [
+    "standard",
+    "2v2"
+   ]
+  },
+  {
+   "jmeno": "Aspirant's Climb",
+   "od": "2026-07-24",
+   "formaty": [
+    "standard",
+    "2v2"
+   ]
+  },
+  {
+   "jmeno": "Master Yi, Wuju Bladesman",
+   "od": "2026-07-24",
+   "formaty": [
+    "2v2"
+   ]
+  },
+  {
+   "jmeno": "Ekko, Recurrent",
+   "od": "2026-09-18",
+   "formaty": [
+    "standard",
+    "2v2"
+   ]
+  },
+  {
+   "jmeno": "Stacked Deck",
+   "od": "2026-09-18",
+   "formaty": [
+    "standard",
+    "2v2"
+   ]
+  },
+  {
+   "jmeno": "Riven, Broken Blade",
+   "od": "2026-11-23",
+   "formaty": [
+    "standard",
+    "2v2"
+   ]
+  },
+  {
+   "jmeno": "Zhonya's Hourglass",
+   "od": "2026-11-23",
+   "formaty": [
+    "standard",
+    "2v2"
+   ]
+  },
+  {
+   "jmeno": "Stellacorn Herder",
+   "od": "2026-11-23",
+   "formaty": [
+    "standard",
+    "2v2"
+   ]
+  },
+  {
+   "jmeno": "Nocturne, Horrifying",
+   "od": "2026-11-23",
+   "formaty": [
+    "standard",
+    "2v2"
+   ]
+  },
+  {
+   "jmeno": "Rhasa the Sunderer",
+   "od": "2026-11-23",
+   "formaty": [
+    "standard",
+    "2v2"
+   ]
+  },
+  {
+   "jmeno": "Brynhir Thundersong",
+   "od": "2026-11-23",
+   "formaty": [
+    "standard",
+    "2v2"
+   ]
+  },
+  {
+   "jmeno": "Dazzling Aurora",
+   "od": "2026-11-23",
+   "formaty": [
+    "standard",
+    "2v2"
+   ]
+  },
+  {
+   "jmeno": "Baited Hook",
+   "od": "2026-11-23",
+   "formaty": [
+    "standard",
+    "2v2"
+   ]
+  },
+  {
+   "jmeno": "Emperor's Dais",
+   "od": "2026-11-23",
+   "formaty": [
+    "standard",
+    "2v2"
+   ]
+  },
+  {
+   "jmeno": "Star Spring",
+   "od": "2026-11-23",
+   "formaty": [
+    "standard",
+    "2v2"
+   ]
+  }
+ ]
+}
