@@ -367,6 +367,8 @@ a.btn{text-decoration:none;color:inherit;display:inline-block}
 .tabs{display:flex;gap:3px;background:var(--panel2);border:1px solid var(--line);border-radius:10px;padding:3px;flex:none}
 .tabs button{border:0;background:none;border-radius:7px;padding:6px 12px;font-weight:600;color:var(--muted)}
 .tabs button[aria-selected="true"]{background:var(--panel);color:var(--text);box-shadow:var(--shadow)}
+.dp-sort{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:6px;margin:0 0 10px;font-size:.85rem}
+.dp-sort .seg button{padding:5px 9px;font-size:.82rem}
 .seg{display:inline-flex;border:1px solid var(--line);border-radius:9px;overflow:hidden}
 .seg button{border:0;background:var(--panel);padding:6px 11px;font-size:.9rem}
 .seg button+button{border-left:1px solid var(--line)}
@@ -602,6 +604,7 @@ a.btn{text-decoration:none;color:inherit;display:inline-block}
         <option value="owned">Řadit: počet kusů</option>
         <option value="name">Řadit: název</option>
         <option value="energy">Řadit: cena</option>
+        <option value="curve">Řadit: Unit › Gear › Spell</option>
         <option value="might">Řadit: síla</option>
         <option value="newest">Řadit: nejnovější set</option>
       </select>
@@ -1035,6 +1038,7 @@ function matches(c){
   return true;
 }
 const GROUP_LAST = {Legend:1, Battlefield:2, Rune:3, Token:4};
+const CURVE_TYPE = {Unit:1, 'Unit Gear':2, Gear:3, Spell:4};
 const grp = c => GROUP_LAST[c.type] || 0;
 function sorter(mode){
   const byNum = (a,b)=> setIdx(a.set)-setIdx(b.set) || a.set.localeCompare(b.set) || a.num-b.num || a.name.localeCompare(b.name);
@@ -1044,6 +1048,8 @@ function sorter(mode){
     owned: (a,b)=> total(b.id)-total(a.id) || byNum(a,b),
     name: (a,b)=> a.name.localeCompare(b.name,'cs') || byNum(a,b),
     energy: (a,b)=> grp(a)-grp(b) || n(a.e)-n(b.e) || a.name.localeCompare(b.name,'cs') || byNum(a,b),
+    // cena → unit, gear, spell → u stejné ceny a typu nejsilnější první
+    curve: (a,b)=> grp(a)-grp(b) || n(a.e)-n(b.e) || (CURVE_TYPE[a.type]||9)-(CURVE_TYPE[b.type]||9) || (b.m??-1)-(a.m??-1) || a.name.localeCompare(b.name,'cs') || byNum(a,b),
     might: (a,b)=> n(b.m===null||b.m===undefined?-1:b.m)-n(a.m===null||a.m===undefined?-1:a.m) || a.name.localeCompare(b.name,'cs'),
     newest: (a,b)=> setIdx(b.set)-setIdx(a.set) || a.num-b.num
   }[mode] || byNum;
@@ -1070,7 +1076,8 @@ function apply(){
   if(EDIT){ renderEditBar(); renderDeckPanel(); } else { $('editBar').hidden = true; }
   $('quickLbl').hidden = !!EDIT; $('legalLbl').hidden = !EDIT;
   if(EDIT){ const L = cardById(curDeck()?.legend); $('legalOnly').checked = !!F.legal; $('legalOnly').disabled = !L; $('legalLbl').style.opacity = L ? '' : '.5'; }
-  prefs.sort = $('sort').value; prefs.variants = $('variants').checked; prefs.quick = $('quick').checked; save(PREFS_KEY, prefs);
+  if(!EDIT) prefs.sort = $('sort').value;   // řazení kolekce se úpravou balíčku nemění
+  prefs.variants = $('variants').checked; prefs.quick = $('quick').checked; save(PREFS_KEY, prefs);
 }
 function updateCount(){
   if(!CARDS.length){ $('count').textContent=''; return; }
@@ -1418,6 +1425,7 @@ function showView(v){
   $('tabCards').setAttribute('aria-selected', v==='cards' && !EDIT);
   $('tabColl').setAttribute('aria-selected', v==='coll');
   $('tabDecks').setAttribute('aria-selected', v==='decks' || (v==='cards' && !!EDIT));
+  if(v==='cards' && !EDIT && prefs.sort) $('sort').value = prefs.sort;
   if(v==='coll') renderColl(); else if(v==='decks') renderDecks(); else apply();
   window.scrollTo(0,0);
 }
@@ -1438,7 +1446,7 @@ let qt; $('q').addEventListener('input', ()=>{ $('qClear').hidden = !$('q').valu
 $('qClear').addEventListener('click', ()=>{ $('q').value=''; $('qClear').hidden = true; clearTimeout(qt); apply(); $('q').focus(); });
 $('collSel').onchange = e => switchColl(e.target.value);
 $('fTag').addEventListener('input', ()=>{ clearTimeout(qt); qt=setTimeout(apply,180); });
-$('sort').onchange = apply; $('variants').onchange = apply;
+$('sort').onchange = () => { if(EDIT) prefs.editSort = $('sort').value; apply(); }; $('variants').onchange = apply;
 $('resetBtn').onclick = () => { [F.sets,F.doms,F.types,F.rars,F.energy,F.might].forEach(s=>s.clear()); $('fTag').value=''; setupFilters(); apply(); };
 function openFilters(){ $('filters').classList.add('open'); $('filters').scrollTop = 0; document.body.classList.add('locked'); }
 function closeFilters(){ $('filters').classList.remove('open'); document.body.classList.remove('locked'); window.scrollTo(0,0); }
@@ -1667,7 +1675,7 @@ function deckToText(d){
   block('Main Deck', rest); block('Battlefields', d.bfs); block('Runes', d.runes); block('Sideboard', d.side);
   return lines.join('\n').trim();
 }
-function sortIds(ids){ return ids.map(cardById).filter(Boolean).sort(sorter('energy')).map(c=>c.id); }
+function sortIds(ids, mode='energy'){ return ids.map(cardById).filter(Boolean).sort(sorter(mode)).map(c=>c.id); }
 function importDeck(text, name){
   text = String(text||'').trim();
   const d = {main:{}, side:{}, runes:{}, bfs:{}, legend:null, champ:null}, unknown = [];
@@ -1785,7 +1793,7 @@ function enterEdit(id, isNew){
   save(PREFS_KEY, prefs);
   const dc = deckCollId(DECKS.list[id]); if(LIB.active !== dc){ LIB.active = dc; COLL = LIB.list[dc].cards; saveLib(); renderCollUI(); }
   document.body.classList.add('editing');
-  $('sort').value = 'energy';
+  $('sort').value = prefs.editSort==='curve' ? 'curve' : 'energy';
   showView('cards');
 }
 function exitEdit(goDecks=true){
@@ -1871,7 +1879,7 @@ function renderDeckPanel(){
       <span class="ctr">${champ && d.champ!==id ? `<button type="button" data-champ="${esc(id)}" title="Nastavit jako zvoleného championa">☆</button>`:''}<b class="qty" title="Počet v balíčku">${n}</b></span>
     </div>`;
   };
-  const block = (title, sec, max, hideEmpty) => { const ids = sortIds(Object.keys(d[sec])); if(hideEmpty && !ids.length) return ''; const n = sumObj(d[sec]); return `
+  const block = (title, sec, max, hideEmpty) => { const ids = sortIds(Object.keys(d[sec]), prefs.deckSort==='curve' ? 'curve' : 'energy'); if(hideEmpty && !ids.length) return ''; const n = sumObj(d[sec]); return `
     <h4>${title} <small class="${max && n!==max && !(sec==='side' && n<=max) ? 'warn' : ''}">${n}${max?` / ${max}`:''}</small></h4>
     ${ids.length ? ids.map(id=>row(sec, id, d[sec][id])).join('') : '<p class="muted">Zatím prázdné.</p>'}`; };
   const missN = miss.reduce((a,b)=>a+b.lack,0);
@@ -1909,6 +1917,7 @@ function renderDeckPanel(){
         </div>
       </div>
       <div class="seg dp-seg"><button type="button" data-target="main" aria-pressed="${!TO_SIDE}">Přidávat do balíčku</button><button type="button" data-target="side" aria-pressed="${TO_SIDE}">Do sideboardu</button></div>
+      <div class="dp-sort"><span class="muted">Seřadit balíček</span><div class="seg" role="group" aria-label="Řazení karet v balíčku"><button type="button" data-dsort="energy" aria-pressed="${prefs.deckSort!=='curve'}" title="Podle ceny, pak abecedně">Cena</button><button type="button" data-dsort="curve" aria-pressed="${prefs.deckSort==='curve'}" title="Podle ceny, v každé ceně nejdřív unit, pak gear, pak spell; silnější unity první">Unit › Gear › Spell</button></div></div>
       <div class="tlegend"><span class="t-champ">Champion</span><span class="t-unit">Unit</span><span class="t-spell">Spell</span><span class="t-gear">Gear</span><span class="t-sig">Signature</span></div>
       ${block('Hlavní balíček', 'main', RULES.main)}
       ${block('Battlefieldy', 'bfs', RULES.bfs)}
@@ -1942,6 +1951,7 @@ function renderDeckPanel(){
   if($('dpToChecks')) $('dpToChecks').onclick = () => $('dpChecks').scrollIntoView({behavior:'smooth', block:'start'});
   $('dpName').onclick = () => { const nm = prompt('Název balíčku:', d.name); if(nm && nm.trim()){ d.name = nm.trim().slice(0,40); touch(d); renderEditBar(); } };
   P.querySelectorAll('[data-target]').forEach(b=>b.onclick=()=>{ TO_SIDE = b.dataset.target==='side'; renderDeckPanel(); });
+  P.querySelectorAll('[data-dsort]').forEach(b=>b.onclick=()=>{ prefs.deckSort = b.dataset.dsort; save(PREFS_KEY, prefs); renderDeckPanel(); });
   P.querySelectorAll('[data-rm]').forEach(b=>b.onclick=()=>{ const [sec,id] = b.dataset.rm.split('|'); removeFromDeck(sec, id); if(sec==='legend') renderEditBar(); });
   P.querySelectorAll('[data-add]').forEach(b=>b.onclick=()=>{ const [sec,id] = b.dataset.add.split('|'); addToDeck(cardById(id), sec==='side'); });
   P.querySelectorAll('[data-champ]').forEach(b=>b.onclick=()=>{ d.champ = b.dataset.champ; touch(d); });
