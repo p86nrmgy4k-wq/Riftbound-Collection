@@ -297,7 +297,9 @@ body.editing.nofilters .layout{--fw:52px}
 .sealedbar select{max-width:230px}
 .sealedbar.on select{border-color:var(--accent);font-weight:600}
 .sealedbar .btn{padding:5px 10px;font-size:.88rem}
-.poollink{display:inline-flex;align-items:center;gap:6px;font-weight:600}
+.blankrow{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:6px 8px;border:1px dashed var(--line);border-radius:8px;margin:4px 0}
+.blankrow small{display:block;color:var(--muted);font-size:.8rem}
+.blankrow button:disabled{opacity:.35;cursor:default}
 .domrow{margin:0 0 4px}
 [data-fmt]{white-space:nowrap}
 .domrow .chips{margin:6px 0 8px}
@@ -635,6 +637,7 @@ a.btn{text-decoration:none;color:inherit;display:inline-block}
 <input type="file" id="importFile" accept=".json,application/json" hidden>
 
 <footer>
+  <b>Verze aplikace: 5 (28. 12. 2026)</b>
   <span id="dbInfo">Databáze karet: načítám…</span>
   <span id="banInfo"></span>
   <button id="refreshBtn" type="button">Aktualizovat databázi karet</button>
@@ -729,26 +732,16 @@ function renderCollUI(){
   const sealed = isSealed(LIB.active);
   b.hidden = !other || (sealed && !!EDIT);
   if(other) b.innerHTML = `<span>Prohlížíš kolekci <b>${esc(collName(LIB.active))}</b>. Změny počtů se ukládají do ní, ne do tvé.</span><button type="button" id="backMain">Zpět na moji kolekci</button>`;
-  if(sealed) b.innerHTML = `<span>Otevřené karty: <b>${esc(collName(LIB.active))}</b>. Přidávej je tlačítky +/− pod kartami, nebo zadej čísla.</span><label class="poollink"><input type="checkbox" id="poolLink"${poolLinked()?' checked':''}> Přidávat i do hlavní kolekce</label><button type="button" id="poolList">Zadat čísla / seznam</button><button type="button" id="poolBuild">Stavět balíček</button><button type="button" id="backMain">Zpět na moji kolekci</button>`;
-  if(sealed) $('poolLink').onchange = e => { LIB.list[LIB.active].link = e.target.checked; saveLib(); toast(e.target.checked ? 'Odteď se nové karty přičítají i do hlavní kolekce. Dřív zadané zůstávají, jak jsou.' : 'Karty se teď přidávají jen do tohoto sealedu.'); };
+  if(sealed) b.innerHTML = `<span>Otevřené karty: <b>${esc(collName(LIB.active))}</b>. Přidávej je tlačítky +/− pod kartami, nebo zadej čísla.</span><button type="button" id="poolList">Zadat čísla / seznam</button><button type="button" id="poolBuild">Stavět balíček</button>${poolMainBtn(LIB.active, "poolMain")}<button type="button" id="backMain">Zpět na moji kolekci</button>`;
+  if(sealed && $('poolMain')) $('poolMain').onclick = () => openPoolToMain(LIB.active);
   if(sealed){ $('poolList').onclick = openPoolList; $('poolBuild').onclick = buildFromPool; }
   if(other) $('backMain').onclick = () => { if(sealed) endPool(); switchColl(LIB.main); };
-}
-// Karty zadané do propojeného sealedu se rovnou přičítají (a ubírají) i v hlavní kolekci
-const poolLinked = () => isSealed(LIB.active) && !!LIB.list[LIB.active].link && !isMainActive();
-function mirrorMain(id, dn, df){
-  if(!poolLinked() || (!dn && !df)) return;
-  const M = MAIN(), o = M[id] || {n:0, f:0}, cl = v => Math.max(0, Math.min(99, v));
-  const x = {n:cl((o.n||0)+dn), f:cl((o.f||0)+df)};
-  if(x.n || x.f) M[id] = x; else delete M[id];
 }
 function setOwn(id, kind, delta){
   if(typeof OWNMAP !== 'undefined') OWNMAP = null;
   const wasEmpty = !hasAny();
   const o = own(id);
-  const was = o[kind];
   o[kind] = Math.max(0, Math.min(99, o[kind] + delta));
-  mirrorMain(id, kind==='n' ? o.n-was : 0, kind==='f' ? o.f-was : 0);
   if(!o.n && !o.f) delete COLL[id]; else COLL[id] = o;
   saveColl();
   if(wasEmpty !== !hasAny()) document.querySelectorAll('#grid .card').forEach(paintCard);
@@ -848,7 +841,7 @@ function addCustomPromo(base){
   const id = 'my:' + Date.now().toString(36) + Math.random().toString(36).slice(2,5);
   LIB.promo[id] = {base:base.id, label:(label.trim() || 'Promo').slice(0,40), name:base.name, type:base.type, rid:base.rid, img:base.img};
   saveLib(); rebuildCards();
-  COLL[id] = {n:1, f:0}; mirrorMain(id, 1, 0); saveColl();
+  COLL[id] = {n:1, f:0}; saveColl();
   apply();
   openDetail(-1, cardById(id));
   toast('Promo verze přidána a máš ji 1×. Počet (i foil) uprav tady v detailu.');
@@ -1112,6 +1105,7 @@ function apply(){
   prefs.variants = $('variants').checked; prefs.quick = $('quick').checked; save(PREFS_KEY, prefs);
 }
 function updateCount(){
+  if(typeof poolPending==='function' && !EDIT && isSealed(LIB.active)) renderCollUI();
   if(!CARDS.length){ $('count').textContent=''; return; }
   let txt = `${filtered.length} ${plural(filtered.length,'karta','karty','karet')}`;
   if(F.own==='mine' || F.own==='theirs'){ const k = filtered.reduce((s,c)=>s+total(c.id),0); txt += ` · ${k} ${plural(k,'kus','kusy','kusů')}`; }
@@ -1321,7 +1315,7 @@ function renderColl(){
       </div>
     </div>
     <h2>${esc(collName(LIB.active))}</h2>
-    ${sealedC ? `<div class="banner"><span>Karty otevřené na Pre-Riftu / sealedu.</span><button type="button" id="cPoolEdit">Zadat karty</button><button type="button" id="cPoolBuild">Stavět balíček</button></div>` : mine ? '' : `<div class="banner"><span>Tohle není tvoje kolekce.</span><button type="button" id="theirsBtn">Ukaž karty, které má ona a já ne</button></div>`}
+    ${sealedC ? `<div class="banner"><span>Karty otevřené na Pre-Riftu / sealedu.</span><button type="button" id="cPoolEdit">Zadat karty</button><button type="button" id="cPoolBuild">Stavět balíček</button>${poolMainBtn(LIB.active, "cPoolMain")}</div>` : mine ? '' : `<div class="banner"><span>Tohle není tvoje kolekce.</span><button type="button" id="theirsBtn">Ukaž karty, které má ona a já ne</button></div>`}
     <div class="summary">
       <div class="kpi"><b>${sum('copies')}</b><span>kusů karet celkem</span></div>
       <div class="kpi"><b>${uniq}</b><span>různých karet a tokenů</span></div>
@@ -1376,6 +1370,7 @@ function renderColl(){
   });
   if($('theirsBtn')) $('theirsBtn').onclick = ()=>{ setOwnMode('theirs'); showView('cards'); };
   $('newSealedBtn').onclick = () => openNewSealed();
+  if($('cPoolMain')) $('cPoolMain').onclick = () => openPoolToMain(LIB.active);
   if($('cPoolEdit')){ $('cPoolEdit').onclick = () => openPool(LIB.active); $('cPoolBuild').onclick = buildFromPool; }
   $('newCollBtn').onclick = ()=>{
     const nm = prompt('Název nové kolekce:', 'Nová kolekce'); if(!nm || !nm.trim()) return;
@@ -1400,7 +1395,7 @@ function exportColl(){
   const name = collName(LIB.active);
   const promo = {}; for(const id in COLL) if(LIB.promo[id]) promo[id] = LIB.promo[id];
   const data = {app:'riftbound-kolekce', version:1, name, exported:new Date().toISOString(), cards};
-  if(isSealed(LIB.active)) data.sealed = LIB.list[LIB.active].sealed;
+  if(isSealed(LIB.active)){ data.sealed = LIB.list[LIB.active].sealed; if(LIB.list[LIB.active].added) data.added = LIB.list[LIB.active].added; }
   if(Object.keys(promo).length) data.promo = promo;   // doplněné promo verze jedou se souborem
   const blob = new Blob([JSON.stringify(data, null, 1)], {type:'application/json'});
   const a = document.createElement('a');
@@ -1440,7 +1435,7 @@ $('importFile').addEventListener('change', async e=>{
     const guess = (typeof data.name==='string' && data.name.trim() && data.name.trim()!=='Moje kolekce') ? data.name.trim() : file.name.replace(/\.json$/i,'').replace(/^riftbound-/,'');
     const nm = prompt(`Soubor obsahuje ${cnt} ${plural(cnt,'kartu','karty','karet')}. Jak novou kolekci pojmenovat?`, guess);
     if(!nm || !nm.trim()) return;
-    const id = newCollId(); LIB.list[id] = {name:nm.trim().slice(0,40), cards:next, ...(typeof data.sealed==='string' ? {sealed:data.sealed, created:Date.now()} : {})}; saveLib();
+    const id = newCollId(); LIB.list[id] = {name:nm.trim().slice(0,40), cards:next, ...(typeof data.sealed==='string' ? {sealed:data.sealed, created:Date.now(), ...(data.added && typeof data.added==='object' ? {added:data.added} : {})} : {})}; saveLib();
     switchColl(id); renderColl();
     toast(`Nahráno jako „${collName(id)}“: ${cnt} ${plural(cnt,'karta','karty','karet')}.` + note);
     if(id!==LIB.main && !isSealed(id) && confirm(`Je „${collName(id)}“ jiná verze tvé kolekce (třeba z jiného zařízení)?\n\nOK = rovnou ji sloučit s tvou kolekcí „${collName(LIB.main)}“ (ukáže se náhled, nic se hned nezmění).\nZrušit = nechat jako samostatnou kolekci.`)) openMerge({from:id, into:LIB.main});
@@ -1494,6 +1489,38 @@ $('closeFilters').onclick = $('closeFilters2').onclick = closeFilters;
 const isSealed = id => !!LIB.list[id] && 'sealed' in LIB.list[id];
 const sealedIds = () => Object.keys(LIB.list).filter(isSealed).sort((a,b)=>(LIB.list[b].created||0)-(LIB.list[a].created||0));
 const poolOn = () => !!EDIT && isSealed(LIB.active);      // filtr „jen otevřené karty“ při stavění
+// added = co z tohohle sealedu už v hlavní kolekci je, aby se nic nepřičetlo dvakrát
+for(const x of Object.values(LIB.list)) if(x.link !== undefined){ if(x.link) x.added = JSON.parse(JSON.stringify(x.cards)); delete x.link; }
+function poolPending(id){
+  const L = LIB.list[id], a = L.added || {}, out = {}; let k = 0;
+  for(const c in L.cards){ const n = Math.max(0, (L.cards[c].n||0)-(a[c]?.n||0)), f = Math.max(0, (L.cards[c].f||0)-(a[c]?.f||0)); if(n || f){ out[c] = {n, f}; k += n+f; } }
+  return {cards:out, k, some:Object.keys(a).length > 0};
+}
+function poolMainBtn(id, btnId){
+  const x = poolPending(id);
+  return !collStats(LIB.list[id].cards).k ? '' : x.k ? `<button type="button" id="${btnId}">＋ Přidat do mojí kolekce (${x.k})</button>` : '<span class="good"><b>✓ Už je v mojí kolekci</b></span>';
+}
+function openPoolToMain(id){
+  const x = poolPending(id), dlg = $('deckIO'), nm = collName(id), ks = `${x.k} ${plural(x.k,'kus','kusy','kusů')}`; if(!x.k) return;
+  dlg.innerHTML = `<div class="io">
+    <h2>Přidat do mojí kolekce?</h2>
+    <p>Do „${esc(collName(LIB.main))}“ se přičte <b>${ks}</b>${x.some ? ' – jen to, co přibylo od minula' : ''}. Sealed „${esc(nm)}“ zůstane, jak je.</p>
+    <p class="muted">Pokud jsi tyhle karty do svojí kolekce už zapsal ručně, zvol „Už je tam mám“. Nic se nepřičte, jen si to aplikace zapamatuje.</p>
+    <div class="acts"><button type="button" class="btn main" id="pmGo">Přidat ${ks}</button><button type="button" class="btn" id="pmHave">Už je tam mám</button><button type="button" class="btn" id="pmClose">Zrušit</button></div>
+  </div>`;
+  const fin = add => {
+    const L = LIB.list[id], M = MAIN(), a = L.added || (L.added = {});
+    for(const c in x.cards){
+      const p = x.cards[c];
+      if(add){ const o = M[c] || {n:0, f:0}; M[c] = {n:Math.min(99, (o.n||0)+p.n), f:Math.min(99, (o.f||0)+p.f)}; }
+      a[c] = {n:(a[c]?.n||0)+p.n, f:(a[c]?.f||0)+p.f};
+    }
+    saveLib(); dlg.close(); renderCollUI(); if(!$('viewColl').hidden) renderColl();
+    toast(add ? `Přidáno ${ks} do „${collName(LIB.main)}“. Sealed zůstal.` : 'Zapamatováno: tyhle karty už v kolekci máš.');
+  };
+  $('pmGo').onclick = () => fin(true); $('pmHave').onclick = () => fin(false); $('pmClose').onclick = () => dlg.close();
+  dlg.showModal(); document.body.classList.add('locked');
+}
 let POOLBACK = null;                                       // kam se vrátit po zadávání karet
 let RUNESET = null, RUNESET_SRC = null;
 // Základní runy dodá obchod, proto jsou v nabídce vždy – od každé domény jedna
@@ -1513,12 +1540,11 @@ function openNewSealed(deckId){
   const dlg = $('deckIO');
   dlg.innerHTML = `<form class="io">
     <h2>Nový sealed / Pre-Rift</h2>
-    <p class="muted">Vytvoří samostatný seznam karet, které jsi otevřel. Při stavění balíčku ho pak zapneš jako filtr.</p>
+    <p class="muted">Vytvoří samostatnou kolekci karet, které jsi otevřel. Tvoji hlavní kolekci nemění – přidat je do ní můžeš kdykoli později jedním tlačítkem.</p>
     <label class="iolbl" for="nsSet">Set</label>
     <select id="nsSet" class="mergesel">${[...sets].sort((a,b)=>setIdx(a[0])-setIdx(b[0])).map(([k,l])=>`<option value="${esc(k)}"${k===def?' selected':''}>${esc(l)}</option>`).join('')}<option value=""${def?'':' selected'}>Víc setů dohromady</option></select>
     <label class="iolbl" for="nsName">Název</label>
     <input id="nsName" type="text" maxlength="40" value="${esc(mk(def))}">
-    <label class="mergeopt"><input type="checkbox" id="nsLink" checked> <span><b>Přidávat karty i do hlavní kolekce</b><small>Co zadáš sem, přičte se rovnou i do „${esc(collName(LIB.main))}“.</small></span></label>
     <div class="acts"><button type="submit" class="btn main" id="nsGo">Vytvořit a zadat karty</button><button type="button" class="btn" id="nsClose">Zrušit</button></div>
   </form>`;
   let auto = true;
@@ -1528,7 +1554,7 @@ function openNewSealed(deckId){
   dlg.querySelector('form').onsubmit = e => {
     e.preventDefault();
     const set = $('nsSet').value, id = newCollId();
-    LIB.list[id] = {name:($('nsName').value.trim() || mk(set)).slice(0,40), cards:{}, sealed:set, link:$('nsLink').checked, created:Date.now()}; saveLib();
+    LIB.list[id] = {name:($('nsName').value.trim() || mk(set)).slice(0,40), cards:{}, sealed:set, created:Date.now()}; saveLib();
     if(deckId && DECKS.list[deckId]){ DECKS.list[deckId].coll = id; saveDecks(); }
     dlg.close(); openPool(id, deckId);
   };
@@ -1588,8 +1614,8 @@ function openPoolList(){
   $('plClose').onclick = () => dlg.close();
   $('plGo').onclick = () => {
     const x = parsePool($('plIn').value, set); if(!x.n && !x.unknown.length) return;
-    for(const k in x.cards){ const o = own(k); COLL[k] = {n:Math.min(99, o.n+x.cards[k].n), f:Math.min(99, o.f+x.cards[k].f)}; mirrorMain(k, COLL[k].n-o.n, COLL[k].f-o.f); }
-    saveColl(); apply(); toast(`Přidáno ${x.n} ${plural(x.n,'karta','karty','karet')}${poolLinked() ? ' – i do hlavní kolekce' : ''}.`);
+    for(const k in x.cards){ const o = own(k); COLL[k] = {n:Math.min(99, o.n+x.cards[k].n), f:Math.min(99, o.f+x.cards[k].f)}; }
+    saveColl(); apply(); toast(`Přidáno ${x.n} ${plural(x.n,'karta','karty','karet')}.`);
     if(!x.unknown.length) return dlg.close();
     $('plIn').value = x.unknown.join('\n'); $('plErr').hidden = false; $('plErr').textContent = 'Tyhle řádky jsem nenašel. Oprav je a dej znovu Přidat:';
   };
@@ -1633,6 +1659,7 @@ function setLegendDoms(d, L){
   d.doms = [...new Set([...l, ...deckDoms(d).filter(x=>used.has(x)), ...deckDoms(d)])].slice(0, RULES_PRE.doms);
 }
 const champFits = (d, c, L) => isChampUnit(c) && (isPre(d) || tagMatch(c, L));
+const blanksOf = d => isPre(d) ? (d.blanks||0) : 0;
 function setFormat(d, f){
   if(f==='prerift'){
     d.format = 'prerift'; d.doms = [];
@@ -1640,7 +1667,7 @@ function setFormat(d, f){
     d.doms = [...new Set([...cardDoms(cardById(d.legend)), ...Object.keys(cnt).sort((a,b)=>cnt[b]-cnt[a])])].slice(0, RULES_PRE.doms);
     d.noLegend = !d.legend && sumObj(d.main) > 0;
   } else {
-    delete d.format; delete d.doms; delete d.noLegend;
+    delete d.format; delete d.doms; delete d.noLegend; delete d.blanks;
     const C = cardById(d.champ); if(C && !tagMatch(C, cardById(d.legend))) d.champ = null;
   }
   autoChamp(d);
@@ -1660,7 +1687,7 @@ let TO_SIDE = false;          // přidávat do sideboardu
 F.legal = true;
 function saveDecks(){ if(!save(DECKS_KEY, DECKS)) toast('Pozor: balíček se nepodařilo uložit.'); }
 function newDeck(name, format){ const id = 'd' + Date.now().toString(36) + Math.random().toString(36).slice(2,5); DECKS.list[id] = {id, name, coll:LIB.active, legend:null, champ:null, main:{}, side:{}, runes:{}, bfs:{}, created:Date.now(), updated:Date.now()}; if(format==='prerift') Object.assign(DECKS.list[id], {format, doms:[], noLegend:false}); saveDecks(); return id; }
-const fmtFields = d => d.format ? {format:d.format, doms:d.doms, noLegend:d.noLegend} : {};
+const fmtFields = d => d.format ? {format:d.format, doms:d.doms, noLegend:d.noLegend, ...(d.blanks ? {blanks:d.blanks} : {})} : {};
 const curDeck = () => EDIT && DECKS.list[EDIT];
 let BYID = null, BYID_SRC = null;
 function cardById(id){ if(BYID_SRC !== CARDS){ BYID = new Map(CARDS.map(c=>[c.id,c])); BYID_SRC = CARDS; } return id ? BYID.get(id) : undefined; }
@@ -1759,6 +1786,7 @@ function addPre(d, c, sec, side){
   const warn = [], t = side && sec==='main' ? 'side' : sec, was = deckDoms(d).length;
   if(c.type==='Token') warn.push('tokeny do balíčku nepatří');
   if(t==='main' || t==='runes'){ if(!growDoms(d, cardDoms(c))) warn.push(`karta je mimo tvoje ${RULES_PRE.doms} barvy (${deckDoms(d).join(', ')})`); }
+  if(t==='bfs' && d.blanks && sumObj(d.bfs)+d.blanks >= RULES_PRE.bfs) d.blanks--;   // skutečný battlefield nahradí prázdný
   if(t==='bfs' && sumObj(d.bfs) >= RULES_PRE.bfs) warn.push(`battlefieldy stačí ${RULES_PRE.bfs}`);
   if(t==='runes' && sumObj(d.runes) >= RULES_PRE.runes) warn.push(`run má být ${RULES_PRE.runes}`);
   d[t][c.id] = (d[t][c.id]||0) + 1;
@@ -1786,7 +1814,7 @@ function touch(d){ d.updated = Date.now(); saveDecks(); OWNMAP = null; refreshDe
 /* --- Kontrola pravidel --- */
 function validatePre(d){
   const L = cardById(d.legend), C = d.main[d.champ] ? cardById(d.champ) : null, R = RULES_PRE, out = [];
-  const main = sumObj(d.main), runes = sumObj(d.runes), bfs = sumObj(d.bfs), side = sumObj(d.side);
+  const main = sumObj(d.main), runes = sumObj(d.runes), bl = blanksOf(d), bfs = sumObj(d.bfs) + bl, side = sumObj(d.side);
   const ok = (good, text) => out.push({good, text});
   ok(main>=R.main, main>=R.main ? `Hlavní balíček ${main} karet (minimum ${R.main})` : `Hlavní balíček ${main}/${R.main} – chybí ${R.main-main}`);
   const doms = deckDoms(d), off = new Set();
@@ -1795,14 +1823,16 @@ function validatePre(d){
   for(const sec of ['main','runes']) for(const id in d[sec]){ const c = cardById(id); if(c && !cardDoms(c).every(x=>doms.includes(x))) off.add(baseName(c.name)); }
   if(off.size) ok(false, `Mimo tvoje barvy: ${[...off].join(', ')}`);
   ok(runes===R.runes, runes===R.runes ? `Runy ${runes}/${R.runes}` : runes>R.runes ? `Runy ${runes}/${R.runes} – o ${runes-R.runes} víc` : `Runy ${runes}/${R.runes} – chybí ${R.runes-runes}`);
-  ok(bfs<=R.bfs, bfs>R.bfs ? `Battlefieldy ${bfs}/${R.bfs} – o ${bfs-R.bfs} víc` : bfs===R.bfs ? `Battlefieldy ${bfs}/${R.bfs}` : `Battlefieldy ${bfs}/${R.bfs} – zbytek nahradí prázdné (karta rubem nahoru)`);
+  const blT = bl ? ` (z toho ${bl} ${plural(bl,'prázdný','prázdné','prázdných')})` : '';
+  if(bfs<R.bfs) out.push({good:false, soft:true, text:`Battlefieldy ${bfs}/${R.bfs}${blT} – doplň battlefield nebo prázdný`});
+  else ok(bfs===R.bfs, `Battlefieldy ${bfs}/${R.bfs}${blT}${bfs>R.bfs ? ` – o ${bfs-R.bfs} víc` : ''}`);
   ok(true, L ? `Legenda: ${L.name}` : 'Bez legendy (povolené)');
   ok(true, C ? `Zvolený champion: ${C.name}` : 'Bez zvoleného championa (povolené)');
   if(!L || !C) ok(true, 'Bez legendy nebo championa si na začátku prvního tahu lízneš 1 kartu navíc');
   const tokens = new Set(); for(const sec of ['main','side']) for(const id in d[sec]){ const c = cardById(id); if(c?.type==='Token') tokens.add(c.name); }
   if(tokens.size) ok(false, `Tokeny do balíčku nepatří: ${[...tokens].join(', ')}`);
   if(isSealed(d.coll)){ const m = missingFor(d); if(m.length) ok(false, `Neotevřel jsi: ${m.map(x=>`${x.name} (${x.lack}×)`).join(', ')}`); }
-  return {checks: out, legal: out.every(x=>x.good), main, runes, bfs, side};
+  return {checks: out, legal: out.every(x=>x.good || x.soft), main, runes, bfs, side};
 }
 function validate(d){
   if(isPre(d)) return validatePre(d);
@@ -1911,7 +1941,7 @@ function deckToText(d){
   // Zvolený champion je jedna ze 40 karet balíčku – v seznamu ho nepočítáme dvakrát.
   const rest = {...d.main};
   if(C){ const cid = rest[C.id] ? C.id : Object.keys(rest).find(id=>nameKey(cardById(id)?.name)===nameKey(C.name)); if(cid && --rest[cid] <= 0) delete rest[cid]; }
-  block('Main Deck', rest); block('Battlefields', d.bfs); block('Runes', d.runes); block('Sideboard', d.side);
+  block('Main Deck', rest); block('Battlefields', d.bfs); if(blanksOf(d)){ if(!sumObj(d.bfs)) lines.push('', 'Battlefields:'); lines.push(`${d.blanks} Blank Battlefield`); } block('Runes', d.runes); block('Sideboard', d.side);
   return lines.join('\n').trim();
 }
 function sortIds(ids, mode='energy'){ return ids.map(cardById).filter(Boolean).sort(sorter(mode)).map(c=>c.id); }
@@ -1926,6 +1956,7 @@ function importDeck(text, name, format){
     d[t][c.id] = (d[t][c.id]||0) + n;
   };
   text = text.replace(/^[ \t]*form[aá]t:[ \t]*(pre-?rift|sealed).*$/im, ()=>{ format = 'prerift'; return ''; });
+  let blanks = 0; text = text.replace(/^[ \t]*(\d)[ \t]*[x×]?[ \t]+blank battlefields?[ \t]*$/im, (m, n)=>{ blanks = Math.min(3, +n); return ''; });
   const token = text.replace(/\s+/g,'');
   if(/^[A-Z2-7]{16,}$/i.test(token)){
     let dec;
@@ -1978,7 +2009,7 @@ function importDeck(text, name, format){
   const total = sumObj(d.main)+sumObj(d.side)+sumObj(d.runes)+sumObj(d.bfs)+(d.legend?1:0);
   if(!total) return {error:'V textu jsem nenašel žádné karty. Vlož deck kód nebo seznam ve tvaru „3 Název karty“.'};
   const id = newDeck(name || (cardById(d.legend) ? baseName(cardById(d.legend).name) : 'Importovaný balíček'));
-  Object.assign(DECKS.list[id], d); if(format==='prerift'){ setFormat(DECKS.list[id], format); DECKS.list[id].noLegend = !d.legend; } autoChamp(DECKS.list[id]); saveDecks();
+  Object.assign(DECKS.list[id], d); if(format==='prerift'){ setFormat(DECKS.list[id], format); DECKS.list[id].noLegend = !d.legend; if(blanks) DECKS.list[id].blanks = blanks; } autoChamp(DECKS.list[id]); saveDecks();
   return {id, unknown};
 }
 
@@ -2150,9 +2181,9 @@ function renderDeckPanel(){
       <span class="ctr">${champ && d.champ!==id ? `<button type="button" data-champ="${esc(id)}" title="Nastavit jako zvoleného championa">☆</button>`:''}<b class="qty" title="Počet v balíčku">${n}</b></span>
     </div>`;
   };
-  const block = (title, sec, max, hideEmpty) => { const ids = sortIds(Object.keys(d[sec]), prefs.deckSort==='curve' ? 'curve' : 'energy'); if(hideEmpty && !ids.length) return ''; const n = sumObj(d[sec]); return `
-    <h4>${title} <small class="${max && (pre && sec==='main' ? n<max : pre && sec==='bfs' ? n>max : n!==max && !(sec==='side' && n<=max)) ? 'warn' : ''}">${pre && sec==='main' ? `${n} / min. ${max}` : `${n}${max?` / ${max}`:''}`}</small></h4>
-    ${ids.length ? ids.map(id=>row(sec, id, d[sec][id])).join('') : '<p class="muted">Zatím prázdné.</p>'}`; };
+  const block = (title, sec, max, hideEmpty) => { const ids = sortIds(Object.keys(d[sec]), prefs.deckSort==='curve' ? 'curve' : 'energy'); if(hideEmpty && !ids.length) return ''; const n = sumObj(d[sec]) + (sec==='bfs' ? blanksOf(d) : 0); return `
+    <h4>${title} <small class="${max && (pre && sec==='main' ? n<max : pre && sec==='bfs' ? n!==max : n!==max && !(sec==='side' && n<=max)) ? 'warn' : ''}">${pre && sec==='main' ? `${n} / min. ${max}` : `${n}${max?` / ${max}`:''}`}</small></h4>
+    ${ids.length ? ids.map(id=>row(sec, id, d[sec][id])).join('') : sec==='bfs' && blanksOf(d) ? '' : `<p class="muted">${sec==='bfs' ? 'Zatím žádný battlefield.' : 'Zatím prázdné.'}</p>`}`; };
   const missN = miss.reduce((a,b)=>a+b.lack,0);
   P.innerHTML = `
     <button type="button" class="dp-bar" id="dpBar" aria-label="Otevřít balíček">
@@ -2169,7 +2200,7 @@ function renderDeckPanel(){
           <button type="button" class="btn main" id="dpDone">Hotovo</button>
         </div>
         <div class="dp-srow">
-          ${bad.length ? `<button type="button" class="status warn" id="dpToChecks">! Nekompletní / porušuje pravidla (${bad.length})</button>` : soft.length ? `<button type="button" class="status soon" id="dpToChecks">⚠ Teď podle pravidel, ale brzy tu bude zakázaná karta</button>` : `<div class="status good">✓ Balíček je podle pravidel</div>`}
+          ${bad.length ? `<button type="button" class="status warn" id="dpToChecks">! Nekompletní / porušuje pravidla (${bad.length})</button>` : soft.length ? `<button type="button" class="status soon" id="dpToChecks">${pre ? '⚠ Ještě doplň battlefieldy (můžou být prázdné)' : '⚠ Teď podle pravidel, ale brzy tu bude zakázaná karta'}</button>` : `<div class="status good">✓ Balíček je podle pravidel</div>`}
           <button type="button" class="dp-collapse" id="dpCollapse" title="Zabalit panel do strany" aria-label="Zabalit panel do strany">»</button>
         </div>
         <div class="dp-sacts">
@@ -2195,6 +2226,7 @@ function renderDeckPanel(){
       <div class="tlegend"><span class="t-champ">Champion</span><span class="t-unit">Unit</span><span class="t-spell">Spell</span><span class="t-gear">Gear</span><span class="t-sig">Signature</span></div>
       ${block('Hlavní balíček', 'main', R.main)}
       ${block('Battlefieldy', 'bfs', R.bfs)}
+      ${pre ? `<div class="blankrow"><span><b>Prázdný battlefield</b><small>bez schopnosti, karta rubem nahoru</small></span><div class="stepper"><button type="button" id="blMinus" aria-label="Ubrat prázdný battlefield"${blanksOf(d)?'':' disabled'}>−</button><b id="blN">${blanksOf(d)}</b><button type="button" id="blPlus" aria-label="Přidat prázdný battlefield"${v.bfs>=R.bfs?' disabled':''}>+</button></div></div>` : ''}
       ${block('Runy', 'runes', R.runes)}
       ${block(pre ? 'Sideboard (zbytek karet)' : 'Sideboard', 'side', R.side, true)}
       <h4 id="dpChecks">Kontrola pravidel</h4>
@@ -2216,6 +2248,7 @@ function renderDeckPanel(){
       </div>
     </div>`;
   P.scrollTop = keepScroll;
+  if($('blPlus')){ $('blPlus').onclick = () => { d.blanks = blanksOf(d)+1; touch(d); }; $('blMinus').onclick = () => { d.blanks = Math.max(0, blanksOf(d)-1); touch(d); }; }
   if($('dpNoLeg')) $('dpNoLeg').onclick = skipLegend;
   $('dpCollapse').onclick = () => setPanel(false);
   $('dpMini').onclick = () => setPanel(true);
