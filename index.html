@@ -291,6 +291,19 @@ body.editing.nofilters .layout{--fw:52px}
 .link{border:0;background:none;color:var(--accent);padding:0;text-decoration:underline;font-size:.9rem}
 .dp-seg{display:flex;margin:6px 0 12px}
 .dp-seg button{flex:1}
+.sealedbar{display:flex;align-items:center;gap:6px 8px;flex-wrap:wrap;font-size:.9rem}
+.sealedbar[hidden],.collbar[hidden],.seg[hidden]{display:none}
+.sealedbar label{color:var(--muted)}
+.sealedbar select{max-width:230px}
+.sealedbar.on select{border-color:var(--accent);font-weight:600}
+.sealedbar .btn{padding:5px 10px;font-size:.88rem}
+.poollink{display:inline-flex;align-items:center;gap:6px;font-weight:600}
+.domrow{margin:0 0 4px}
+[data-fmt]{white-space:nowrap}
+.domrow .chips{margin:6px 0 8px}
+.domrow .chip{padding:5px 10px;font-size:.88rem}
+.colltag.pre{background:color-mix(in srgb,var(--accent) 16%,var(--panel));border-color:var(--accent);color:var(--text)}
+.editbar button.alt{background:var(--panel);color:var(--text);border:1px solid var(--line)}
 .checks{list-style:none;padding:0;margin:0 0 14px;display:flex;flex-direction:column;gap:4px;font-size:.92rem}
 .checks li{display:flex;gap:8px;align-items:flex-start}
 .checks li span{font-weight:700;width:16px;flex:none;text-align:center}
@@ -596,8 +609,9 @@ a.btn{text-decoration:none;color:inherit;display:inline-block}
         <button type="button" data-own="missing" aria-pressed="false">Chybí</button>
         <button type="button" data-own="theirs" aria-pressed="false" hidden>Má, já ne</button>
       </div>
+      <div class="sealedbar" id="sealedBar" hidden></div>
       <label id="quickLbl"><input type="checkbox" id="quick"> Rychlé zadávání</label>
-      <label id="legalLbl" hidden title="Ukázat jen karty, které do balíčku s touto legendou patří"><input type="checkbox" id="legalOnly"> Jen pro legendu</label>
+      <label id="legalLbl" hidden title="Ukázat jen karty, které do balíčku s touto legendou patří"><input type="checkbox" id="legalOnly"> <span id="legalTxt">Jen pro legendu</span></label>
       <label><input type="checkbox" id="variants"> Alternativní verze</label>
       <select id="sort" aria-label="Řazení">
         <option value="num">Řadit: číslo karty</option>
@@ -710,17 +724,31 @@ function renderCollUI(){
   $('collSel').innerHTML = ids.map(id => `<option value="${esc(id)}"${id===LIB.active?' selected':''}>${esc(collName(id))}${id===LIB.main?' (moje)':''}</option>`).join('');
   $('collSel').closest('.collbar').hidden = ids.length < 2;
   const other = !isMainActive();
-  $('ownSeg').querySelector('[data-own="theirs"]').hidden = !other;
+  $('ownSeg').querySelector('[data-own="theirs"]').hidden = !other || isSealed(LIB.active);
   const b = $('otherBanner');
-  b.hidden = !other;
+  const sealed = isSealed(LIB.active);
+  b.hidden = !other || (sealed && !!EDIT);
   if(other) b.innerHTML = `<span>Prohlížíš kolekci <b>${esc(collName(LIB.active))}</b>. Změny počtů se ukládají do ní, ne do tvé.</span><button type="button" id="backMain">Zpět na moji kolekci</button>`;
-  if(other) $('backMain').onclick = () => switchColl(LIB.main);
+  if(sealed) b.innerHTML = `<span>Otevřené karty: <b>${esc(collName(LIB.active))}</b>. Přidávej je tlačítky +/− pod kartami, nebo zadej čísla.</span><label class="poollink"><input type="checkbox" id="poolLink"${poolLinked()?' checked':''}> Přidávat i do hlavní kolekce</label><button type="button" id="poolList">Zadat čísla / seznam</button><button type="button" id="poolBuild">Stavět balíček</button><button type="button" id="backMain">Zpět na moji kolekci</button>`;
+  if(sealed) $('poolLink').onchange = e => { LIB.list[LIB.active].link = e.target.checked; saveLib(); toast(e.target.checked ? 'Odteď se nové karty přičítají i do hlavní kolekce. Dřív zadané zůstávají, jak jsou.' : 'Karty se teď přidávají jen do tohoto sealedu.'); };
+  if(sealed){ $('poolList').onclick = openPoolList; $('poolBuild').onclick = buildFromPool; }
+  if(other) $('backMain').onclick = () => { if(sealed) endPool(); switchColl(LIB.main); };
+}
+// Karty zadané do propojeného sealedu se rovnou přičítají (a ubírají) i v hlavní kolekci
+const poolLinked = () => isSealed(LIB.active) && !!LIB.list[LIB.active].link && !isMainActive();
+function mirrorMain(id, dn, df){
+  if(!poolLinked() || (!dn && !df)) return;
+  const M = MAIN(), o = M[id] || {n:0, f:0}, cl = v => Math.max(0, Math.min(99, v));
+  const x = {n:cl((o.n||0)+dn), f:cl((o.f||0)+df)};
+  if(x.n || x.f) M[id] = x; else delete M[id];
 }
 function setOwn(id, kind, delta){
   if(typeof OWNMAP !== 'undefined') OWNMAP = null;
   const wasEmpty = !hasAny();
   const o = own(id);
+  const was = o[kind];
   o[kind] = Math.max(0, Math.min(99, o[kind] + delta));
+  mirrorMain(id, kind==='n' ? o.n-was : 0, kind==='f' ? o.f-was : 0);
   if(!o.n && !o.f) delete COLL[id]; else COLL[id] = o;
   saveColl();
   if(wasEmpty !== !hasAny()) document.querySelectorAll('#grid .card').forEach(paintCard);
@@ -820,7 +848,7 @@ function addCustomPromo(base){
   const id = 'my:' + Date.now().toString(36) + Math.random().toString(36).slice(2,5);
   LIB.promo[id] = {base:base.id, label:(label.trim() || 'Promo').slice(0,40), name:base.name, type:base.type, rid:base.rid, img:base.img};
   saveLib(); rebuildCards();
-  COLL[id] = {n:1, f:0}; saveColl();
+  COLL[id] = {n:1, f:0}; mirrorMain(id, 1, 0); saveColl();
   apply();
   openDetail(-1, cardById(id));
   toast('Promo verze přidána a máš ji 1×. Počet (i foil) uprav tady v detailu.');
@@ -1012,13 +1040,14 @@ function matches(c){
   if(EDIT){
     const dk = curDeck(), L = dk && cardById(dk.legend);
     if(c.type==='Token') return false;
-    if(!L){ if(c.type!=='Legend') return false; }
+    if(needsLegend(dk)){ if(c.type!=='Legend') return false; }
     else {
       if(c.type==='Legend' && !F.types.has('Legend')) return false;
-      if(F.legal && !legalFor(c, L)) return false;
+      if(F.legal && !(isPre(dk) && TO_SIDE) && !legalFor(c, L, dk)) return false;
     }
   }
-  if(F.own==='mine'){ if(!tot) return false; }                 // karty z kolekce ukaž vždy, i alternativní verze
+  if(poolOn()){ if(!tot && !freeRune(c)) return false; }      // sealed filtr: jen otevřené karty + základní runy
+  else if(F.own==='mine'){ if(!tot) return false; }                 // karty z kolekce ukaž vždy, i alternativní verze
   else if(F.own==='theirs'){ if(!tot || mainTotal(c.id)) return false; }   // tahle kolekce má, moje ne
   else {
     if(!$('variants').checked && (c.alt || c.sig || c.over) && !c.promo) return false;   // promo verze jsou vidět vždy
@@ -1066,16 +1095,19 @@ function apply(){
   updateCount();
   $('grid').innerHTML = ''; shown = 0;
   if(CARDS.length && !filtered.length){
-    const msg = ((F.own==='mine' || F.own==='theirs') && !hasAny())
+    const msg = poolOn() ? (!hasAny() ? 'V tomhle sealedu zatím nejsou žádné karty. Přidej je tlačítkem „✎ Otevřené karty“.'
+      : needsLegend(curDeck()) ? 'Mezi otevřenými kartami není žádná legenda (nebo ji skrývá filtr). ' + (isPre(curDeck()) ? 'Zvol „bez legendy“ v balíčku.' : 'Přepni balíček na Pre-Rift, tam legenda není povinná.')
+      : 'Žádná z otevřených karet neodpovídá filtrům.')
+      : ((F.own==='mine' || F.own==='theirs') && !hasAny())
       ? `Kolekce „${esc(collName(LIB.active))}“ je zatím prázdná. Přepni na „Všechno“ a přidávej karty v detailu karty nebo přes „Rychlé zadávání“.`
       : F.own==='theirs' ? 'Tahle kolekce nemá žádnou kartu, která by chyběla tobě.'
       : 'Žádná karta neodpovídá filtrům. Zkus ubrat filtr nebo změnit hledaný text.';
     $('grid').innerHTML = `<div class="empty" style="grid-column:1/-1">${msg}</div>`;
   }
-  renderMore();
+  renderMore(); renderSealedBar();
   if(EDIT){ renderEditBar(); renderDeckPanel(); } else { $('editBar').hidden = true; }
   $('quickLbl').hidden = !!EDIT; $('legalLbl').hidden = !EDIT;
-  if(EDIT){ const L = cardById(curDeck()?.legend); $('legalOnly').checked = !!F.legal; $('legalOnly').disabled = !L; $('legalLbl').style.opacity = L ? '' : '.5'; }
+  if(EDIT){ const L = !needsLegend(curDeck()), pre = isPre(curDeck()); $('legalTxt').textContent = pre ? 'Jen moje barvy' : 'Jen pro legendu'; $('legalLbl').title = pre ? 'Ukázat jen karty, které se vejdou do tvých 3 barev' : 'Ukázat jen karty, které do balíčku s touto legendou patří'; $('legalOnly').checked = !!F.legal; $('legalOnly').disabled = !L; $('legalLbl').style.opacity = L ? '' : '.5'; }
   if(!EDIT) prefs.sort = $('sort').value;   // řazení kolekce se úpravou balíčku nemění
   prefs.variants = $('variants').checked; prefs.quick = $('quick').checked; save(PREFS_KEY, prefs);
 }
@@ -1099,7 +1131,7 @@ function qcHTML(id){
 }
 function tileHTML(c, i){
   const flag = c.promo ? 'Promo' : c.sig ? 'Podpis' : c.alt ? 'Alt. art' : c.over ? 'Showcase' : '';
-  const dim = !total(c.id), ban = banTag(c);
+  const dim = !total(c.id) && !(poolOn() && freeRune(c)), ban = EDIT && isPre(curDeck()) ? '' : banTag(c);
   return `<div class="card${EDIT && curDeck() && isMaxed(curDeck(), c) ? ' maxed' : ''}" data-id="${esc(c.id)}">
    <button class="tile${dim?' unowned':''}${ban?' hasban':''}" type="button" data-i="${i}" aria-label="${esc(c.name)}">
     ${c.img ? `<img src="${esc(c.img)}" alt="${esc(c.name)}" loading="lazy"${c.land?' onload="fixRot(this)"':''} onerror="this.replaceWith(Object.assign(document.createElement('div'),{className:'ph',innerHTML:this.alt}))">`
@@ -1267,9 +1299,9 @@ function renderColl(){
   const uniq = Object.keys(COLL).length;
   const last = prefs.lastExport ? new Date(prefs.lastExport).toLocaleDateString('cs-CZ') : 'zatím nikdy';
   const order = [...sets.keys()].sort((a,b)=>setIdx(a)-setIdx(b)||a.localeCompare(b));
-  const mine = isMainActive();
+  const sealedC = isSealed(LIB.active), mine = isMainActive() || sealedC;
   const who = mine ? 'mi' : '';
-  const ids = Object.keys(LIB.list).sort((a,b)=> (a===LIB.main?-1:b===LIB.main?1:0) || collName(a).localeCompare(collName(b),'cs'));
+  const ids = Object.keys(LIB.list).sort((a,b)=> (a===LIB.main?-1:b===LIB.main?1:0) || isSealed(a)-isSealed(b) || collName(a).localeCompare(collName(b),'cs'));
   $('viewColl').innerHTML = `
     <div class="databox" style="margin:0 0 20px">
       <h2>Kolekce</h2>
@@ -1277,18 +1309,19 @@ function renderColl(){
       <div class="colls">${ids.map(id=>{ const st = collStats(LIB.list[id].cards); return `
         <div class="collrow${id===LIB.active?' active':''}" data-sw="${esc(id)}" role="button" tabindex="0" aria-pressed="${id===LIB.active}" title="${id===LIB.active?'Právě zobrazená kolekce':'Klepnutím přepneš na tuto kolekci'}">
           <span class="radio" aria-hidden="true"></span>
-          <div class="nm">${esc(collName(id))}${id===LIB.main?'<span class="tag">moje</span>':''}
+          <div class="nm">${esc(collName(id))}${id===LIB.main?'<span class="tag">moje</span>':isSealed(id)?'<span class="tag">sealed</span>':''}
             <small>${st.k} ${plural(st.k,'kus','kusy','kusů')} · ${st.u} ${plural(st.u,'různá karta','různé karty','různých karet')}${id===LIB.active?' · <b>zobrazená</b>':''}</small></div>
           <span class="rowbtns"><button type="button" data-ren="${esc(id)}" aria-label="Přejmenovat" title="Přejmenovat">✎</button>${id!==LIB.main?`<button type="button" data-del="${esc(id)}" class="danger" aria-label="Smazat kolekci" title="Smazat kolekci">🗑</button>`:''}</span>
         </div>`; }).join('')}</div>
       <div class="acts">
         <button type="button" class="btn main" id="impNewBtn">Nahrát kolekci ze souboru jako novou</button>
+        <button type="button" class="btn" id="newSealedBtn">Nový sealed / Pre-Rift</button>
         <button type="button" class="btn" id="newCollBtn">Nová prázdná kolekce</button>
         ${ids.length > 1 ? '<button type="button" class="btn" id="mergeBtn">Sloučit dvě kolekce</button>' : ''}
       </div>
     </div>
     <h2>${esc(collName(LIB.active))}</h2>
-    ${mine ? '' : `<div class="banner"><span>Tohle není tvoje kolekce.</span><button type="button" id="theirsBtn">Ukaž karty, které má ona a já ne</button></div>`}
+    ${sealedC ? `<div class="banner"><span>Karty otevřené na Pre-Riftu / sealedu.</span><button type="button" id="cPoolEdit">Zadat karty</button><button type="button" id="cPoolBuild">Stavět balíček</button></div>` : mine ? '' : `<div class="banner"><span>Tohle není tvoje kolekce.</span><button type="button" id="theirsBtn">Ukaž karty, které má ona a já ne</button></div>`}
     <div class="summary">
       <div class="kpi"><b>${sum('copies')}</b><span>kusů karet celkem</span></div>
       <div class="kpi"><b>${uniq}</b><span>různých karet a tokenů</span></div>
@@ -1336,12 +1369,14 @@ function renderColl(){
   });
   V.querySelectorAll('[data-del]').forEach(b=>b.onclick=()=>{
     const id = b.dataset.del;
-    if(!confirm(`Smazat kolekci „${collName(id)}“? Tvoje kolekce zůstane, smaže se jen tahle.`)) return;
+    if(!confirm(`Smazat kolekci „${collName(id)}“? Tvoje kolekce zůstane${isSealed(id) ? ' i s kartami, které se do ní přidaly' : ''}, smaže se jen tahle.`)) return;
     delete LIB.list[id];
     if(LIB.active===id){ LIB.active = LIB.main; COLL = LIB.list[LIB.main].cards; }
     saveLib(); renderCollUI(); renderColl(); toast('Kolekce smazána.');
   });
   if($('theirsBtn')) $('theirsBtn').onclick = ()=>{ setOwnMode('theirs'); showView('cards'); };
+  $('newSealedBtn').onclick = () => openNewSealed();
+  if($('cPoolEdit')){ $('cPoolEdit').onclick = () => openPool(LIB.active); $('cPoolBuild').onclick = buildFromPool; }
   $('newCollBtn').onclick = ()=>{
     const nm = prompt('Název nové kolekce:', 'Nová kolekce'); if(!nm || !nm.trim()) return;
     const id = newCollId(); LIB.list[id] = {name:nm.trim().slice(0,40), cards:{}}; saveLib(); switchColl(id);
@@ -1365,6 +1400,7 @@ function exportColl(){
   const name = collName(LIB.active);
   const promo = {}; for(const id in COLL) if(LIB.promo[id]) promo[id] = LIB.promo[id];
   const data = {app:'riftbound-kolekce', version:1, name, exported:new Date().toISOString(), cards};
+  if(isSealed(LIB.active)) data.sealed = LIB.list[LIB.active].sealed;
   if(Object.keys(promo).length) data.promo = promo;   // doplněné promo verze jedou se souborem
   const blob = new Blob([JSON.stringify(data, null, 1)], {type:'application/json'});
   const a = document.createElement('a');
@@ -1404,10 +1440,10 @@ $('importFile').addEventListener('change', async e=>{
     const guess = (typeof data.name==='string' && data.name.trim() && data.name.trim()!=='Moje kolekce') ? data.name.trim() : file.name.replace(/\.json$/i,'').replace(/^riftbound-/,'');
     const nm = prompt(`Soubor obsahuje ${cnt} ${plural(cnt,'kartu','karty','karet')}. Jak novou kolekci pojmenovat?`, guess);
     if(!nm || !nm.trim()) return;
-    const id = newCollId(); LIB.list[id] = {name:nm.trim().slice(0,40), cards:next}; saveLib();
+    const id = newCollId(); LIB.list[id] = {name:nm.trim().slice(0,40), cards:next, ...(typeof data.sealed==='string' ? {sealed:data.sealed, created:Date.now()} : {})}; saveLib();
     switchColl(id); renderColl();
     toast(`Nahráno jako „${collName(id)}“: ${cnt} ${plural(cnt,'karta','karty','karet')}.` + note);
-    if(id!==LIB.main && confirm(`Je „${collName(id)}“ jiná verze tvé kolekce (třeba z jiného zařízení)?\n\nOK = rovnou ji sloučit s tvou kolekcí „${collName(LIB.main)}“ (ukáže se náhled, nic se hned nezmění).\nZrušit = nechat jako samostatnou kolekci.`)) openMerge({from:id, into:LIB.main});
+    if(id!==LIB.main && !isSealed(id) && confirm(`Je „${collName(id)}“ jiná verze tvé kolekce (třeba z jiného zařízení)?\n\nOK = rovnou ji sloučit s tvou kolekcí „${collName(LIB.main)}“ (ukáže se náhled, nic se hned nezmění).\nZrušit = nechat jako samostatnou kolekci.`)) openMerge({from:id, into:LIB.main});
   } else {
     if(!confirm(`Soubor obsahuje ${cnt} různých karet.\n\nImport NAHRADÍ kolekci „${collName(LIB.active)}“ (${Object.keys(COLL).length} různých karet). Ostatní kolekce zůstanou. Pokračovat?`)) return;
     COLL = next; saveColl(); renderColl();
@@ -1453,18 +1489,178 @@ function closeFilters(){ $('filters').classList.remove('open'); document.body.cl
 $('filtersBtn').onclick = openFilters;
 $('closeFilters').onclick = $('closeFilters2').onclick = closeFilters;
 
+/* ===== Sealed / Pre-Rift: seznamy otevřených karet ===== */
+// Otevřené karty jsou obyčejná kolekce v LIB.list se značkou sealed (kód setu, může být i prázdný).
+const isSealed = id => !!LIB.list[id] && 'sealed' in LIB.list[id];
+const sealedIds = () => Object.keys(LIB.list).filter(isSealed).sort((a,b)=>(LIB.list[b].created||0)-(LIB.list[a].created||0));
+const poolOn = () => !!EDIT && isSealed(LIB.active);      // filtr „jen otevřené karty“ při stavění
+let POOLBACK = null;                                       // kam se vrátit po zadávání karet
+let RUNESET = null, RUNESET_SRC = null;
+// Základní runy dodá obchod, proto jsou v nabídce vždy – od každé domény jedna
+function freeRune(c){
+  if(c.type!=='Rune') return false;
+  if(RUNESET_SRC !== CARDS){
+    RUNESET = new Set(); RUNESET_SRC = CARDS; const seen = new Set();
+    for(const x of CARDS.filter(x=>x.type==='Rune').sort((a,b)=>(isVariant(a)||!!a.promo)-(isVariant(b)||!!b.promo) || sorter('num')(a,b))){ const k = nameKey(x.name); if(!seen.has(k)){ seen.add(k); RUNESET.add(x.id); } }
+  }
+  return RUNESET.has(c.id);
+}
+function openNewSealed(deckId){
+  const sets = new Map(); CARDS.forEach(c=>{ if(!PROMO_SETS[c.set]) sets.set(c.set, c.setLabel); });
+  const last = sealedIds()[0], d = new Date(), pre = `Prerift_${String(d.getFullYear()).slice(2)}${String(d.getMonth()+1).padStart(2,'0')}_`;
+  const def = (last && sets.has(LIB.list[last].sealed) && LIB.list[last].sealed) || (sets.has('VEN') ? 'VEN' : '');
+  const mk = k => pre + (sets.has(k) ? sets.get(k) : 'mix').replace(/\s+/g,'-');
+  const dlg = $('deckIO');
+  dlg.innerHTML = `<form class="io">
+    <h2>Nový sealed / Pre-Rift</h2>
+    <p class="muted">Vytvoří samostatný seznam karet, které jsi otevřel. Při stavění balíčku ho pak zapneš jako filtr.</p>
+    <label class="iolbl" for="nsSet">Set</label>
+    <select id="nsSet" class="mergesel">${[...sets].sort((a,b)=>setIdx(a[0])-setIdx(b[0])).map(([k,l])=>`<option value="${esc(k)}"${k===def?' selected':''}>${esc(l)}</option>`).join('')}<option value=""${def?'':' selected'}>Víc setů dohromady</option></select>
+    <label class="iolbl" for="nsName">Název</label>
+    <input id="nsName" type="text" maxlength="40" value="${esc(mk(def))}">
+    <label class="mergeopt"><input type="checkbox" id="nsLink" checked> <span><b>Přidávat karty i do hlavní kolekce</b><small>Co zadáš sem, přičte se rovnou i do „${esc(collName(LIB.main))}“.</small></span></label>
+    <div class="acts"><button type="submit" class="btn main" id="nsGo">Vytvořit a zadat karty</button><button type="button" class="btn" id="nsClose">Zrušit</button></div>
+  </form>`;
+  let auto = true;
+  $('nsName').oninput = () => { auto = false; };
+  $('nsSet').onchange = () => { if(auto) $('nsName').value = mk($('nsSet').value); };
+  $('nsClose').onclick = () => dlg.close();
+  dlg.querySelector('form').onsubmit = e => {
+    e.preventDefault();
+    const set = $('nsSet').value, id = newCollId();
+    LIB.list[id] = {name:($('nsName').value.trim() || mk(set)).slice(0,40), cards:{}, sealed:set, link:$('nsLink').checked, created:Date.now()}; saveLib();
+    if(deckId && DECKS.list[deckId]){ DECKS.list[deckId].coll = id; saveDecks(); }
+    dlg.close(); openPool(id, deckId);
+  };
+  dlg.showModal(); document.body.classList.add('locked');
+}
+// Zadávání otevřených karet: mřížka setu s tlačítky +/−
+function openPool(id, deckId){
+  if(EDIT) exitEdit(false);
+  POOLBACK = {deck:deckId||null, quick:$('quick').checked};
+  LIB.active = id; COLL = LIB.list[id].cards; saveLib();
+  resetFilters(); if(LIB.list[id].sealed) F.sets.add(LIB.list[id].sealed);
+  $('quick').checked = true; setOwnMode('all'); setupFilters(); renderCollUI(); showView('cards');
+}
+function resetFilters(){ [F.sets,F.doms,F.types,F.rars,F.energy,F.might].forEach(x=>x.clear()); $('fTag').value = ''; $('q').value = ''; $('qClear').hidden = true; }
+function endPool(){ if(POOLBACK) $('quick').checked = POOLBACK.quick; const b = POOLBACK; POOLBACK = null; resetFilters(); setupFilters(); return b; }
+function buildFromPool(){
+  const pool = LIB.active, b = endPool();
+  if(b?.deck && DECKS.list[b.deck] && DECKS.list[b.deck].coll===pool) return enterEdit(b.deck);
+  openNewDeck(collName(pool), 'prerift');
+}
+// Čísla nebo názvy karet → {karty, nenalezené}. „42“, „42 x2“, „42 foil“, „VEN-042 x2“, „2 Název karty“
+function parsePool(text, set){
+  const num = new Map(), names = new Map(), cards = {}, unknown = [];
+  const rank = c => (c.promo?2:0) + (isVariant(c)?1:0);
+  for(const c of [...CARDS].sort((a,b)=>rank(a)-rank(b))){
+    if(c.type==='Token') continue;
+    const m = /^[a-z0-9]+-([a-z]*)0*(\d+)([a-z*]*)/i.exec(c.rid||'');
+    if(m){ const k = `${c.set}-${m[1]}${m[2]}${m[3]}`.toLowerCase(); if(!num.has(k)) num.set(k, c); }
+    const nk = nameKey(c.name), p = names.get(nk); if(!p || (rank(p)===rank(c) && set && p.set!==set && c.set===set)) names.set(nk, c);
+  }
+  let n = 0;
+  const put = (c, k, foil, raw) => { if(!c || !k || k>99){ unknown.push(raw); return; } const o = cards[c.id] || (cards[c.id] = {n:0, f:0}); o[foil?'f':'n'] += k; n += k; };
+  const rows = []; for(const l of String(text||'').split(/\r?\n/)) rows.push(...(/^[\d\s,;x×f✦]+$/i.test(l) ? l.split(/[,;]/) : [l]));
+  for(const raw0 of rows){
+    const raw = raw0.trim(); if(!raw) continue;
+    let t = raw, foil = false;
+    t = t.replace(/\s*(?:\bfoil\b|✦|(?<=[\dx×\s])f$)\s*/i, ()=>{ foil = true; return ' '; }).trim();
+    let m = /^0*(\d+[ab*]?)(?:\/\d+)?(?:\s*[x×]\s*(\d+))?$/i.exec(t);
+    if(m){ put(set ? num.get(`${set}-${m[1]}`.toLowerCase()) : null, +(m[2]||1), foil, raw); continue; }
+    m = /\(?\b([a-z][a-z0-9]{1,3})-([a-z]*)0*(\d+)([a-z*]?)(?:[-\/]\d+)?\)?/i.exec(t);
+    const hit = m && num.get(`${m[1]}-${m[2]}${m[3]}${m[4]}`.toLowerCase());
+    const rest = hit ? t.replace(m[0], ' ').trim() : t;
+    const a = /^(\d+)\s*[x×]?(?:\s+|$)/i.exec(rest) || /(?:^|\s)[x×]\s*(\d+)$/i.exec(rest);
+    put(hit || names.get(nameKey(a ? rest.replace(a[0],' ').trim() : rest)), a ? +a[1] : 1, foil, raw);
+  }
+  return {cards, unknown, n};
+}
+function openPoolList(){
+  const dlg = $('deckIO'), id = LIB.active, set = LIB.list[id].sealed;
+  dlg.innerHTML = `<div class="io">
+    <h2>Zadat čísla nebo seznam</h2>
+    <p class="muted">Co řádek, to karta. ${set ? 'Stačí číslo z rohu karty: <b>42</b>, dva kusy <b>42 x2</b>, foil <b>42 foil</b>. Jde i' : 'Piš'} kód se setem (<b>VEN-042 x2</b>) nebo název (<b>2 Název karty</b>). Karty se přičtou k těm, co už tam jsou.</p>
+    <textarea rows="9" id="plIn" placeholder="${set ? '42\n57 x2\n103 foil' : 'VEN-042\nVEN-057 x2'}"></textarea>
+    <p class="warnp" id="plErr" hidden></p>
+    <div class="acts"><button type="button" class="btn main" id="plGo">Přidat karty</button><button type="button" class="btn" id="plClose">Zavřít</button></div>
+  </div>`;
+  $('plClose').onclick = () => dlg.close();
+  $('plGo').onclick = () => {
+    const x = parsePool($('plIn').value, set); if(!x.n && !x.unknown.length) return;
+    for(const k in x.cards){ const o = own(k); COLL[k] = {n:Math.min(99, o.n+x.cards[k].n), f:Math.min(99, o.f+x.cards[k].f)}; mirrorMain(k, COLL[k].n-o.n, COLL[k].f-o.f); }
+    saveColl(); apply(); toast(`Přidáno ${x.n} ${plural(x.n,'karta','karty','karet')}${poolLinked() ? ' – i do hlavní kolekce' : ''}.`);
+    if(!x.unknown.length) return dlg.close();
+    $('plIn').value = x.unknown.join('\n'); $('plErr').hidden = false; $('plErr').textContent = 'Tyhle řádky jsem nenašel. Oprav je a dej znovu Přidat:';
+  };
+  dlg.showModal(); document.body.classList.add('locked'); $('plIn').focus();
+}
+function renderSealedBar(){
+  const b = $('sealedBar'); b.hidden = !EDIT; $('ownSeg').hidden = poolOn();
+  if(EDIT) $('collSel').closest('.collbar').hidden = true; else $('collSel').closest('.collbar').hidden = Object.keys(LIB.list).length < 2;
+  if(!EDIT) return;
+  const on = poolOn();
+  b.innerHTML = `<label for="sealedSel">Sealed filtr</label><select id="sealedSel"><option value="">Vypnutý (všechny karty)</option>${sealedIds().map(id=>`<option value="${esc(id)}"${on && id===LIB.active?' selected':''}>${esc(collName(id))}</option>`).join('')}<option value="+">＋ Nový sealed…</option></select>${on ? '<button type="button" class="btn" id="sealedEdit">✎ Otevřené karty</button>' : ''}`;
+  b.classList.toggle('on', on);
+  $('sealedSel').onchange = e => {
+    const v = e.target.value, d = curDeck();
+    if(v==='+'){ e.target.value = on ? LIB.active : ''; openNewSealed(d.id); return; }
+    d.coll = v || LIB.main; setOwnMode('all'); touch(d); switchColl(d.coll);
+  };
+  if(on) $('sealedEdit').onclick = () => openPool(LIB.active, EDIT);
+}
+
 /* ===== Balíčky (deck builder) ===== */
 // Pravidla (riftbound.org, Tournament/Core Rules, říjen 2026): legenda, hlavní balíček přesně 40 karet včetně zvoleného championa,
 // max. 3 kopie jednoho jména (i se sideboardem), max. 3 signature karty, karty jen z domén legendy, 12 run, 3 battlefieldy s různými jmény, sideboard do 10 karet.
 const DECKS_KEY = 'rb_decks_v1';
 const RULES = {main:40, copies:3, sig:3, runes:12, bfs:3, side:10};
+// Pre-Rift (Sealed) podle Tournament Rules 602.4 (9. 10. 2026): aspoň 25 karet včetně zvoleného championa, max. 3 domény (karty i runy),
+// kopií kolik chceš, legenda i champion jsou nepovinní a nemusí k sobě patřit, signature stačí mít v doménách, sideboard = zbytek karet, ban list Standardu neplatí.
+const RULES_PRE = {main:25, runes:12, bfs:3, doms:3};
+const isPre = d => d?.format==='prerift';
+const rulesOf = d => isPre(d) ? RULES_PRE : RULES;
+const needsLegend = d => !cardById(d?.legend) && !(isPre(d) && d.noLegend);
+const mainTxt = (d, n) => isPre(d) ? (n > RULES_PRE.main ? `${n} (min. ${RULES_PRE.main})` : `${n}/${RULES_PRE.main}`) : `${n}/${RULES.main}`;
+const cardDoms = c => (c?.dom||[]).filter(x=>x!=='Colorless');
+const deckDoms = d => Array.isArray(d.doms) ? d.doms : [];
+function usedDoms(d){ const u = new Set(cardDoms(cardById(d.legend))); for(const sec of ['main','runes']) for(const id in d[sec]) cardDoms(cardById(id)).forEach(x=>u.add(x)); return u; }
+// Domény nové karty přidej k barvám balíčku, dokud je volné místo
+function growDoms(d, list){ const n = [...new Set([...deckDoms(d), ...list])]; if(n.length > RULES_PRE.doms) return false; d.doms = n; return true; }
+function setLegendDoms(d, L){
+  const l = cardDoms(L); if(growDoms(d, l)) return;
+  const used = usedDoms(d);   // nevejdou se → uvolni barvy, které v balíčku nic nepoužívá
+  d.doms = [...new Set([...l, ...deckDoms(d).filter(x=>used.has(x)), ...deckDoms(d)])].slice(0, RULES_PRE.doms);
+}
+const champFits = (d, c, L) => isChampUnit(c) && (isPre(d) || tagMatch(c, L));
+function setFormat(d, f){
+  if(f==='prerift'){
+    d.format = 'prerift'; d.doms = [];
+    const cnt = {}; for(const id in d.main) cardDoms(cardById(id)).forEach(x=>cnt[x]=(cnt[x]||0)+d.main[id]);
+    d.doms = [...new Set([...cardDoms(cardById(d.legend)), ...Object.keys(cnt).sort((a,b)=>cnt[b]-cnt[a])])].slice(0, RULES_PRE.doms);
+    d.noLegend = !d.legend && sumObj(d.main) > 0;
+  } else {
+    delete d.format; delete d.doms; delete d.noLegend;
+    const C = cardById(d.champ); if(C && !tagMatch(C, cardById(d.legend))) d.champ = null;
+  }
+  autoChamp(d);
+}
+// Překresli mřížku po změně barev, ale nech ji na stejném místě
+function regrid(id){
+  const at = () => id && document.querySelector(`#grid .card[data-id="${CSS.escape(id)}"]`);
+  const before = at()?.getBoundingClientRect().top, had = shown;
+  apply(); while(shown < had && shown < filtered.length) renderMore();
+  if($('detail').open && curCard){ const i = filtered.indexOf(curCard); if(i>=0) cur = i; }
+  const el = at(); if(el && before!=null) window.scrollBy(0, el.getBoundingClientRect().top - before);
+}
 let DECKS = load(DECKS_KEY);
 if(!DECKS || !DECKS.list) DECKS = {v:1, list:{}};
 let EDIT = null;              // id právě upravovaného balíčku
 let TO_SIDE = false;          // přidávat do sideboardu
 F.legal = true;
 function saveDecks(){ if(!save(DECKS_KEY, DECKS)) toast('Pozor: balíček se nepodařilo uložit.'); }
-function newDeck(name){ const id = 'd' + Date.now().toString(36) + Math.random().toString(36).slice(2,5); DECKS.list[id] = {id, name, coll:LIB.active, legend:null, champ:null, main:{}, side:{}, runes:{}, bfs:{}, created:Date.now(), updated:Date.now()}; saveDecks(); return id; }
+function newDeck(name, format){ const id = 'd' + Date.now().toString(36) + Math.random().toString(36).slice(2,5); DECKS.list[id] = {id, name, coll:LIB.active, legend:null, champ:null, main:{}, side:{}, runes:{}, bfs:{}, created:Date.now(), updated:Date.now()}; if(format==='prerift') Object.assign(DECKS.list[id], {format, doms:[], noLegend:false}); saveDecks(); return id; }
+const fmtFields = d => d.format ? {format:d.format, doms:d.doms, noLegend:d.noLegend} : {};
 const curDeck = () => EDIT && DECKS.list[EDIT];
 let BYID = null, BYID_SRC = null;
 function cardById(id){ if(BYID_SRC !== CARDS){ BYID = new Map(CARDS.map(c=>[c.id,c])); BYID_SRC = CARDS; } return id ? BYID.get(id) : undefined; }
@@ -1475,9 +1671,10 @@ const isSig = c => /Signature/i.test(c?.sup||'');
 const isChampUnit = c => c && c.sup==='Champion' && /Unit/.test(c.type);
 function domainOK(c, L){ if(!L) return true; return (c.dom||[]).filter(x=>x!=='Colorless').every(x=>L.dom.includes(x)); }
 function tagMatch(c, L){ return !!L && (c.tags||[]).some(t=>L.tags.includes(t)); }
-function legalFor(c, L){
+function legalFor(c, L, d){
   if(c.type==='Token') return false;
   if(c.type==='Battlefield' || c.type==='Legend') return true;
+  if(isPre(d)) return new Set([...deckDoms(d), ...cardDoms(c)]).size <= Math.max(RULES_PRE.doms, deckDoms(d).length);
   if(isSig(c) && !tagMatch(c, L)) return false;
   return domainOK(c, L);
 }
@@ -1490,6 +1687,10 @@ let OWNMAP = null;
 function ownMap(){ return OWNMAP || (OWNMAP = ownedByName(curDeck())); }
 function maxReason(d, c){
   if(!d || !c) return '';
+  if(isPre(d)){   // Pre-Rift: kopií kolik chceš; se zapnutým sealed filtrem nejvýš tolik, kolik jsi otevřel
+    if(!isSealed(d.coll) || c.type==='Rune' || c.type==='Legend') return '';
+    const k = nameKey(c.name); return usedByName(d, k) >= (ownMap().get(k)||0) ? 'Všechny otevřené' : '';
+  }
   const key = nameKey(c.name), have = ownMap().get(key) || 0, sec = sectionOf(c);
   if(have > 0 && usedByName(d, key) >= have) return 'Všechny tvoje kusy';
   if(sec==='main' && c.type!=='Token'){
@@ -1512,9 +1713,11 @@ function addToDeck(c, forceSide){
   if(sec==='legend'){
     if(d.legend===c.id){ toast('Tahle legenda už je vybraná.'); return false; }
     d.legend = c.id;
-    const champ = cardById(d.champ); if(champ && !tagMatch(champ, c)) d.champ = null;
+    if(isPre(d)){ d.noLegend = false; setLegendDoms(d, c); }
+    const champ = cardById(d.champ); if(champ && !champFits(d, champ, c)) d.champ = null;
     autoChamp(d); touch(d); toast(`Legenda: ${c.name}`); apply(); return true;
   }
+  if(isPre(d)) return addPre(d, c, sec, side);
   if(!L){ toast('Nejdřív vyber legendu.'); return false; }
   const why = maxReason(d, c);
   if(why){
@@ -1550,23 +1753,59 @@ function addToDeck(c, forceSide){
   if(warn.length) toast(`Přidáno, ale pozor: ${warn.join(', ')}.`);
   touch(d); return true;
 }
+// Přidání karty do Pre-Rift balíčku
+function addPre(d, c, sec, side){
+  if(maxReason(d, c)){ const h = ownMap().get(nameKey(c.name)) || 0; toast(h ? `Všechny otevřené kusy (${h}) karty ${baseName(c.name)} už v balíčku máš.` : `Kartu ${baseName(c.name)} jsi v tomhle sealedu neotevřel.`); return false; }
+  const warn = [], t = side && sec==='main' ? 'side' : sec, was = deckDoms(d).length;
+  if(c.type==='Token') warn.push('tokeny do balíčku nepatří');
+  if(t==='main' || t==='runes'){ if(!growDoms(d, cardDoms(c))) warn.push(`karta je mimo tvoje ${RULES_PRE.doms} barvy (${deckDoms(d).join(', ')})`); }
+  if(t==='bfs' && sumObj(d.bfs) >= RULES_PRE.bfs) warn.push(`battlefieldy stačí ${RULES_PRE.bfs}`);
+  if(t==='runes' && sumObj(d.runes) >= RULES_PRE.runes) warn.push(`run má být ${RULES_PRE.runes}`);
+  d[t][c.id] = (d[t][c.id]||0) + 1;
+  if(t==='main' && !d.champ && isChampUnit(c)){ d.champ = c.id; if(!warn.length) toast(`Zvolený champion: ${c.name}`); }
+  if(warn.length) toast(`Přidáno, ale pozor: ${warn.join(', ')}.`);
+  touch(d);
+  if(F.legal && deckDoms(d).length!==was && deckDoms(d).length===RULES_PRE.doms) regrid(c.id);
+  return true;
+}
 function removeFromDeck(sec, id){
   const d = curDeck(); if(!d) return;
-  if(sec==='legend'){ d.legend = null; d.champ = null; touch(d); apply(); return; }
+  if(sec==='legend'){ d.legend = null; if(isPre(d)) d.noLegend = false; else d.champ = null; touch(d); apply(); return; }
   if(!d[sec][id]) return;
   d[sec][id]--; if(d[sec][id] <= 0) delete d[sec][id];
   if(sec==='main' && d.champ===id && !d.main[id]){ d.champ = null; autoChamp(d); }
   touch(d);
 }
 function autoChamp(d){
-  if(d.champ) return; const L = cardById(d.legend); if(!L) return;
-  const id = Object.keys(d.main).find(id=>{ const c = cardById(id); return isChampUnit(c) && tagMatch(c, L); });
+  if(d.champ) return; const L = cardById(d.legend); if(!L && !isPre(d)) return;
+  const id = Object.keys(d.main).find(id=>{ const c = cardById(id); return champFits(d, c, L); });
   if(id) d.champ = id;
 }
 function touch(d){ d.updated = Date.now(); saveDecks(); OWNMAP = null; refreshDeckUI(); }
 
 /* --- Kontrola pravidel --- */
+function validatePre(d){
+  const L = cardById(d.legend), C = d.main[d.champ] ? cardById(d.champ) : null, R = RULES_PRE, out = [];
+  const main = sumObj(d.main), runes = sumObj(d.runes), bfs = sumObj(d.bfs), side = sumObj(d.side);
+  const ok = (good, text) => out.push({good, text});
+  ok(main>=R.main, main>=R.main ? `Hlavní balíček ${main} karet (minimum ${R.main})` : `Hlavní balíček ${main}/${R.main} – chybí ${R.main-main}`);
+  const doms = deckDoms(d), off = new Set();
+  ok(doms.length<=R.doms, doms.length ? `Barvy ${doms.length}/${R.doms}: ${doms.join(', ')}` : `Barvy 0/${R.doms} – doplní se samy podle karet`);
+  if(L && !cardDoms(L).every(x=>doms.includes(x))) ok(false, `Obě barvy legendy musí být mezi tvými: ${cardDoms(L).join(', ')}`);
+  for(const sec of ['main','runes']) for(const id in d[sec]){ const c = cardById(id); if(c && !cardDoms(c).every(x=>doms.includes(x))) off.add(baseName(c.name)); }
+  if(off.size) ok(false, `Mimo tvoje barvy: ${[...off].join(', ')}`);
+  ok(runes===R.runes, runes===R.runes ? `Runy ${runes}/${R.runes}` : runes>R.runes ? `Runy ${runes}/${R.runes} – o ${runes-R.runes} víc` : `Runy ${runes}/${R.runes} – chybí ${R.runes-runes}`);
+  ok(bfs<=R.bfs, bfs>R.bfs ? `Battlefieldy ${bfs}/${R.bfs} – o ${bfs-R.bfs} víc` : bfs===R.bfs ? `Battlefieldy ${bfs}/${R.bfs}` : `Battlefieldy ${bfs}/${R.bfs} – zbytek nahradí prázdné (karta rubem nahoru)`);
+  ok(true, L ? `Legenda: ${L.name}` : 'Bez legendy (povolené)');
+  ok(true, C ? `Zvolený champion: ${C.name}` : 'Bez zvoleného championa (povolené)');
+  if(!L || !C) ok(true, 'Bez legendy nebo championa si na začátku prvního tahu lízneš 1 kartu navíc');
+  const tokens = new Set(); for(const sec of ['main','side']) for(const id in d[sec]){ const c = cardById(id); if(c?.type==='Token') tokens.add(c.name); }
+  if(tokens.size) ok(false, `Tokeny do balíčku nepatří: ${[...tokens].join(', ')}`);
+  if(isSealed(d.coll)){ const m = missingFor(d); if(m.length) ok(false, `Neotevřel jsi: ${m.map(x=>`${x.name} (${x.lack}×)`).join(', ')}`); }
+  return {checks: out, legal: out.every(x=>x.good), main, runes, bfs, side};
+}
 function validate(d){
+  if(isPre(d)) return validatePre(d);
   const L = cardById(d.legend), out = [];
   const main = sumObj(d.main), runes = sumObj(d.runes), bfs = sumObj(d.bfs), side = sumObj(d.side);
   const ok = (good, text) => out.push({good, text});
@@ -1618,7 +1857,7 @@ function missingFor(d){
   const need = new Map();
   const addNeed = (id, n) => { const c = cardById(id); if(!c) return; const k = nameKey(c.name); const e = need.get(k) || {n:0, name:baseName(c.name), id}; e.n += n; need.set(k, e); };
   if(d.legend) addNeed(d.legend, 1);
-  for(const sec of ['main','side','runes','bfs']) for(const id in d[sec]) addNeed(id, d[sec][id]);
+  for(const sec of ['main','side','runes','bfs']){ if(sec==='runes' && isPre(d)) continue; for(const id in d[sec]) addNeed(id, d[sec][id]); }   // runy na Pre-Riftu dodá obchod
   const own = ownedByName(d), miss = [];
   for(const [k, e] of need){ const have = own.get(k)||0; if(have < e.n) miss.push({...e, have, lack:e.n-have}); }
   return miss.sort((a,b)=>b.lack-a.lack || a.name.localeCompare(b.name));
@@ -1666,7 +1905,7 @@ function deckToText(d){
   const L = cardById(d.legend), C = cardById(d.champ), lines = [];
   const row = (id, n) => { const c = cardById(id); if(!c) return; const k = exportCode(c); lines.push(`${n} ${baseName(c.name)}${k?` (${k})`:''}`); };
   const block = (title, obj) => { if(!sumObj(obj)) return; lines.push('', title + ':'); sortIds(Object.keys(obj)).forEach(id=>row(id, obj[id])); };
-  lines.push(d.name);
+  lines.push(d.name); if(isPre(d)) lines.push('Format: Pre-Rift (Sealed)');
   if(L){ lines.push('', 'Legend:'); row(L.id, 1); }
   if(C){ lines.push('', 'Champion:'); row(C.id, 1); }
   // Zvolený champion je jedna ze 40 karet balíčku – v seznamu ho nepočítáme dvakrát.
@@ -1676,7 +1915,7 @@ function deckToText(d){
   return lines.join('\n').trim();
 }
 function sortIds(ids, mode='energy'){ return ids.map(cardById).filter(Boolean).sort(sorter(mode)).map(c=>c.id); }
-function importDeck(text, name){
+function importDeck(text, name, format){
   text = String(text||'').trim();
   const d = {main:{}, side:{}, runes:{}, bfs:{}, legend:null, champ:null}, unknown = [];
   const place = (c, n, toSide) => {
@@ -1686,6 +1925,7 @@ function importDeck(text, name){
     const t = toSide && sec==='main' ? 'side' : sec;
     d[t][c.id] = (d[t][c.id]||0) + n;
   };
+  text = text.replace(/^[ \t]*form[aá]t:[ \t]*(pre-?rift|sealed).*$/im, ()=>{ format = 'prerift'; return ''; });
   const token = text.replace(/\s+/g,'');
   if(/^[A-Z2-7]{16,}$/i.test(token)){
     let dec;
@@ -1731,18 +1971,44 @@ function importDeck(text, name){
       const key = nameKey(cardById(d.champ).name);
       const sameIds = Object.keys(d.main).filter(id=>nameKey(cardById(id)?.name)===key);
       const copies = sameIds.reduce((a,id)=>a+d.main[id],0);
-      if(sumObj(d.main) < RULES.main && copies < RULES.copies) d.main[d.champ] = (d.main[d.champ]||0) + Math.max(champN,1);
+      if(format==='prerift' || (sumObj(d.main) < RULES.main && copies < RULES.copies)) d.main[d.champ] = (d.main[d.champ]||0) + Math.max(champN,1);
       else if(!d.main[d.champ]){ if(sameIds.length) d.champ = sameIds[0]; else d.main[d.champ] = 1; }
     }
   }
   const total = sumObj(d.main)+sumObj(d.side)+sumObj(d.runes)+sumObj(d.bfs)+(d.legend?1:0);
   if(!total) return {error:'V textu jsem nenašel žádné karty. Vlož deck kód nebo seznam ve tvaru „3 Název karty“.'};
   const id = newDeck(name || (cardById(d.legend) ? baseName(cardById(d.legend).name) : 'Importovaný balíček'));
-  Object.assign(DECKS.list[id], d); autoChamp(DECKS.list[id]); saveDecks();
+  Object.assign(DECKS.list[id], d); if(format==='prerift'){ setFormat(DECKS.list[id], format); DECKS.list[id].noLegend = !d.legend; } autoChamp(DECKS.list[id]); saveDecks();
   return {id, unknown};
 }
 
 /* --- Rozhraní: seznam balíčků --- */
+const FMT_INFO = {
+  standard:'Běžný balíček: legenda, přesně 40 karet, 12 run, 3 battlefieldy, max. 3 kopie karty.',
+  prerift:'Balíček z boosterů na Pre-Rift: aspoň 25 karet včetně zvoleného championa, až 3 barvy, 12 run, kopií kolik chceš. Legenda ani champion nejsou povinní.'
+};
+const fmtBtns = f => `<button type="button" data-fmt="standard" aria-pressed="${f!=='prerift'}">Standard (40)</button><button type="button" data-fmt="prerift" aria-pressed="${f==='prerift'}">Pre-Rift (25)</button>`;
+const fmtSeg = f => `<div class="seg dp-seg" role="group" aria-label="Formát balíčku">${fmtBtns(f)}</div><p class="muted" data-fmtinfo>${FMT_INFO[f]}</p>`;
+function bindFmt(dlg, f){
+  dlg.querySelectorAll('[data-fmt]').forEach(b=>b.onclick=()=>{ f = b.dataset.fmt; dlg.querySelectorAll('[data-fmt]').forEach(x=>x.setAttribute('aria-pressed', x===b)); dlg.querySelector('[data-fmtinfo]').textContent = FMT_INFO[f]; });
+  return () => f;
+}
+function openNewDeck(def, f0='standard'){
+  const coll = LIB.active;
+  const dlg = $('deckIO');
+  dlg.innerHTML = `<form class="io">
+    <h2>Nový balíček</h2>
+    <label class="iolbl" for="ndName">Název</label>
+    <input id="ndName" type="text" maxlength="40" value="${esc(def)}">
+    <label class="iolbl">Formát</label>
+    ${fmtSeg(f0)}
+    <div class="acts"><button type="submit" class="btn main" id="ndGo">Začít stavět</button><button type="button" class="btn" id="ndClose">Zrušit</button></div>
+  </form>`;
+  const fmt = bindFmt(dlg, f0);
+  $('ndClose').onclick = () => dlg.close();
+  dlg.querySelector('form').onsubmit = e => { e.preventDefault(); const nm = $('ndName').value.trim() || def; dlg.close(); const id = newDeck(nm.slice(0,40), fmt()); DECKS.list[id].coll = coll; saveDecks(); enterEdit(id, true); };
+  dlg.showModal(); document.body.classList.add('locked'); $('ndName').select();
+}
 function legendThumb(c, cls='lthumb'){ return c && c.img ? `<img class="${cls}" src="${esc(c.img)}" alt="" loading="lazy">` : `<div class="${cls} ph"></div>`; }
 function renderDecks(){
   const ids = Object.keys(DECKS.list).sort((a,b)=>DECKS.list[b].updated-DECKS.list[a].updated);
@@ -1762,16 +2028,16 @@ function renderDecks(){
         <span class="dc-body">
           <b>${v.legal?'':'<span class="badbadge" title="Balíček porušuje pravidla nebo není kompletní">!</span> '}${esc(d.name)}</b>
           <small>${L ? esc(L.name) : 'bez legendy'}</small>
+          ${isPre(d) ? '<span class="colltag pre">Pre-Rift</span>' : ''}
           <span class="colltag${deckCollId(d)!==LIB.main?' other':''}">Kolekce: ${esc(collName(deckCollId(d)))}</span>
-          <span class="dc-dom">${(L?.dom||[]).map(x=>`<span class="dot" style="background:${DOMAIN_COLORS[x]||'#888'}"></span>${esc(x)}`).join(' ')}</span>
-          <span class="dc-stat ${v.legal?'good':'warn'}">${v.legal ? `✓ Podle pravidel · ${v.main}/${RULES.main}` : `! ${esc(v.checks.find(x=>!x.good && !x.soft)?.text || 'Neúplný')}`}${!v.legal && v.checks.filter(x=>!x.good && !x.soft).length>1 ? ` (+${v.checks.filter(x=>!x.good && !x.soft).length-1})` : ''}</span>
+          <span class="dc-dom">${(isPre(d) ? deckDoms(d) : L?.dom||[]).map(x=>`<span class="dot" style="background:${DOMAIN_COLORS[x]||'#888'}"></span>${esc(x)}`).join(' ')}</span>
+          <span class="dc-stat ${v.legal?'good':'warn'}">${v.legal ? `✓ Podle pravidel · ${mainTxt(d, v.main)}` : `! ${esc(v.checks.find(x=>!x.good && !x.soft)?.text || 'Neúplný')}`}${!v.legal && v.checks.filter(x=>!x.good && !x.soft).length>1 ? ` (+${v.checks.filter(x=>!x.good && !x.soft).length-1})` : ''}</span>
           ${v.checks.filter(x=>x.soft).map(x=>`<span class="dc-stat soon">⚠ ${esc(x.text)}</span>`).join('')}
           <span class="dc-stat ${miss?'warn':'good'}">${miss ? `Chybí ti ${miss} ${plural(miss,'karta','karty','karet')}` : '✓ Máš všechny karty'}</span>
         </span>
       </div>`; }).join('')}</div>`;
   $('newDeckBtn').onclick = () => {
-    const nm = prompt('Název balíčku:', `Balíček ${ids.length+1}`); if(!nm || !nm.trim()) return;
-    enterEdit(newDeck(nm.trim().slice(0,40)), true);
+    openNewDeck(`Balíček ${ids.length+1}`);
   };
   $('impDeckBtn').onclick = openImport;
   $('viewDecks').querySelectorAll('[data-deck]').forEach(b=>{
@@ -1779,7 +2045,7 @@ function renderDecks(){
     b.onkeydown = e => { if((e.key==='Enter'||e.key===' ') && e.target===b){ e.preventDefault(); enterEdit(b.dataset.deck); } };
   });
   $('viewDecks').querySelectorAll('[data-dren]').forEach(b=>b.onclick=()=>{ const d = DECKS.list[b.dataset.dren]; const nm = prompt('Nový název balíčku:', d.name); if(nm && nm.trim()){ d.name = nm.trim().slice(0,40); d.updated = Date.now(); saveDecks(); renderDecks(); } });
-  $('viewDecks').querySelectorAll('[data-ddup]').forEach(b=>b.onclick=()=>{ const d = DECKS.list[b.dataset.ddup]; const id = newDeck(d.name + ' (kopie)'); const copy = JSON.parse(JSON.stringify(d)); Object.assign(DECKS.list[id], {coll:copy.coll, legend:copy.legend, champ:copy.champ, main:copy.main, side:copy.side, runes:copy.runes, bfs:copy.bfs, updated:Date.now()}); saveDecks(); renderDecks(); toast(`Vytvořena kopie „${DECKS.list[id].name}“.`); });
+  $('viewDecks').querySelectorAll('[data-ddup]').forEach(b=>b.onclick=()=>{ const d = DECKS.list[b.dataset.ddup]; const id = newDeck(d.name + ' (kopie)'); const copy = JSON.parse(JSON.stringify(d)); Object.assign(DECKS.list[id], fmtFields(copy), {coll:copy.coll, legend:copy.legend, champ:copy.champ, main:copy.main, side:copy.side, runes:copy.runes, bfs:copy.bfs, updated:Date.now()}); saveDecks(); renderDecks(); toast(`Vytvořena kopie „${DECKS.list[id].name}“.`); });
   $('viewDecks').querySelectorAll('[data-ddel]').forEach(b=>b.onclick=()=>{ const d = DECKS.list[b.dataset.ddel]; if(!confirm(`Smazat balíček „${d.name}“? Tohle nejde vrátit.`)) return; delete DECKS.list[d.id]; saveDecks(); renderDecks(); toast('Balíček smazán.'); });
 }
 
@@ -1791,12 +2057,14 @@ function enterEdit(id, isNew){
   EDIT = id; TO_SIDE = false; prefs.editDeck = id;
   if(!restoring){ prefs.editSnap = snapOf(DECKS.list[id]); prefs.editNew = !!isNew; }
   save(PREFS_KEY, prefs);
-  const dc = deckCollId(DECKS.list[id]); if(LIB.active !== dc){ LIB.active = dc; COLL = LIB.list[dc].cards; saveLib(); renderCollUI(); }
+  const dc = deckCollId(DECKS.list[id]); if(LIB.active !== dc){ LIB.active = dc; COLL = LIB.list[dc].cards; saveLib(); }
+  renderCollUI();
   document.body.classList.add('editing');
   $('sort').value = prefs.editSort==='curve' ? 'curve' : 'energy';
   showView('cards');
 }
 function exitEdit(goDecks=true){
+  if(isSealed(LIB.active)){ LIB.active = LIB.main; COLL = LIB.list[LIB.main].cards; saveLib(); setTimeout(renderCollUI); }
   EDIT = null; prefs.editDeck = null; prefs.editSnap = null; prefs.editNew = false; save(PREFS_KEY, prefs);
   document.body.classList.remove('editing'); $('deckPanel').classList.remove('expanded'); document.body.classList.remove('locked');
   if(goDecks) showView('decks');
@@ -1839,15 +2107,17 @@ function refreshDeckUI(){
 // Barva názvu karty v seznamu balíčku podle druhu karty
 function typeClass(c){ if(isSig(c)) return 't-sig'; if(c.sup==='Champion') return 't-champ'; if(/Spell/.test(c.type)) return 't-spell'; if(/Gear/.test(c.type)) return 't-gear'; if(c.type==='Battlefield') return 't-bf'; if(c.type==='Rune') return 't-rune'; return 't-unit'; }
 function typeLabel(c){ return ({'t-sig':'Signature','t-champ':'Champion','t-spell':'Spell','t-gear':'Gear','t-bf':'Battlefield','t-rune':'Runa','t-unit':'Unit'})[typeClass(c)]; }
+function skipLegend(){ const d = curDeck(); d.noLegend = true; F.types.delete('Legend'); setupFilters(); touch(d); apply(); }
 function renderEditBar(){
   const d = curDeck(), bar = $('editBar');
   if(!d){ bar.hidden = true; return; }
   const L = cardById(d.legend);
   bar.hidden = false;
-  bar.innerHTML = L
+  bar.innerHTML = !needsLegend(d)
     ? `<b class="eb-name">✎ ${esc(d.name)}</b>
        <button type="button" id="editDone">Hotovo</button>`
-    : `<b class="eb-name">✎ ${esc(d.name)}</b><span>Vyber legendu</span><button type="button" id="editDone">Hotovo</button>`;
+    : `<b class="eb-name">✎ ${esc(d.name)}</b><span>Vyber legendu</span>${isPre(d) ? '<button type="button" class="alt" id="noLeg">Bez legendy</button>' : ''}<button type="button" id="editDone">Hotovo</button>`;
+  if($('noLeg')) $('noLeg').onclick = skipLegend;
   $('editDone').onclick = () => requestExit(()=>showView('decks'));
 }
 function curveHTML(d){
@@ -1864,33 +2134,34 @@ function renderDeckPanel(){
   P.hidden = false;
   const keepScroll = P.scrollTop;
   const L = cardById(d.legend), C = cardById(d.champ), v = validate(d), miss = missingFor(d), own = ownedByName(d);
+  const pre = isPre(d), R = rulesOf(d), mTxt = mainTxt(d, v.main);
   const bad = v.checks.filter(x=>!x.good && !x.soft), soft = v.checks.filter(x=>x.soft);
   const types = {}; for(const id in d.main){ const c = cardById(id); if(c) types[c.type] = (types[c.type]||0) + d.main[id]; }
   const doms = {}; for(const id in d.main){ const c = cardById(id); if(c) (c.dom||[]).forEach(x=>doms[x]=(doms[x]||0)+d.main[id]); }
   const need = new Map(); for(const sec of ['main','side']) for(const id in d[sec]){ const k = nameKey(cardById(id)?.name); need.set(k, (need.get(k)||0) + d[sec][id]); }
   const row = (sec, id, n) => {
     const c = cardById(id); if(!c) return '';
-    const k = nameKey(c.name), want = (sec==='main'||sec==='side' ? need.get(k) : n), lackN = Math.max(0, want - (own.get(k)||0)), lack = lackN > 0;
-    const champ = sec==='main' && isChampUnit(c) && tagMatch(c, L);
+    const k = nameKey(c.name), want = (sec==='main'||sec==='side' ? need.get(k) : n), lackN = pre && sec==='runes' ? 0 : Math.max(0, want - (own.get(k)||0)), lack = lackN > 0;
+    const champ = sec==='main' && champFits(d, c, L);
     return `<div class="drow${lack?' lack':''}">
       <span class="cost" title="Cena">${c.e==null?'·':c.e}</span>
       <span class="tw" data-info="${esc(id)}" title="Detail karty">${c.img ? `<img class="thumb" src="${esc(c.img)}" alt="" loading="lazy">` : '<span class="thumb"></span>'}${lack?`<span class="mdot" title="Chybí ti ${lackN} ${plural(lackN,'kus','kusy','kusů')}">${lackN}</span>`:''}</span>
-      <button type="button" class="nm ${typeClass(c)}" data-rmone="${sec}|${esc(id)}" data-id="${esc(id)}" title="${esc(c.name)} – ${esc(typeLabel(c))}${lack?` – chybí ${lackN}`:''} · kliknutím odebereš 1 kus">${d.champ===id?'<span class="star" title="Zvolený champion">★</span> ':''}${banPill(c)}${esc(baseName(c.name))}</button>
+      <button type="button" class="nm ${typeClass(c)}" data-rmone="${sec}|${esc(id)}" data-id="${esc(id)}" title="${esc(c.name)} – ${esc(typeLabel(c))}${lack?` – chybí ${lackN}`:''} · kliknutím odebereš 1 kus">${d.champ===id?'<span class="star" title="Zvolený champion">★</span> ':''}${pre?'':banPill(c)}${esc(baseName(c.name))}</button>
       <span class="ctr">${champ && d.champ!==id ? `<button type="button" data-champ="${esc(id)}" title="Nastavit jako zvoleného championa">☆</button>`:''}<b class="qty" title="Počet v balíčku">${n}</b></span>
     </div>`;
   };
   const block = (title, sec, max, hideEmpty) => { const ids = sortIds(Object.keys(d[sec]), prefs.deckSort==='curve' ? 'curve' : 'energy'); if(hideEmpty && !ids.length) return ''; const n = sumObj(d[sec]); return `
-    <h4>${title} <small class="${max && n!==max && !(sec==='side' && n<=max) ? 'warn' : ''}">${n}${max?` / ${max}`:''}</small></h4>
+    <h4>${title} <small class="${max && (pre && sec==='main' ? n<max : pre && sec==='bfs' ? n>max : n!==max && !(sec==='side' && n<=max)) ? 'warn' : ''}">${pre && sec==='main' ? `${n} / min. ${max}` : `${n}${max?` / ${max}`:''}`}</small></h4>
     ${ids.length ? ids.map(id=>row(sec, id, d[sec][id])).join('') : '<p class="muted">Zatím prázdné.</p>'}`; };
   const missN = miss.reduce((a,b)=>a+b.lack,0);
   P.innerHTML = `
     <button type="button" class="dp-bar" id="dpBar" aria-label="Otevřít balíček">
       ${legendThumb(L, 'mthumb')}
-      <span class="dp-bar-t"><b>${esc(d.name)}</b><small>Balíček ${v.main}/${RULES.main} · Runy ${v.runes}/${RULES.runes} · BF ${v.bfs}/${RULES.bfs}${v.side?` · SB ${v.side}`:''}${missN?` · <span class="dp-miss">chybí ${missN}</span>`:''}</small></span>
+      <span class="dp-bar-t"><b>${esc(d.name)}</b><small>${pre?'Pre-Rift':'Balíček'} ${mTxt} · Runy ${v.runes}/${R.runes} · BF ${v.bfs}/${R.bfs}${v.side?` · SB ${v.side}`:''}${missN?` · <span class="dp-miss">chybí ${missN}</span>`:''}</small></span>
       <span class="dp-ok ${v.legal?'good':'warn'}">${v.legal?'✓':'!'}</span>
       <span class="dp-open">▲</span>
     </button>
-    <button type="button" class="dp-mini" id="dpMini" title="Rozbalit balíček"><i>«</i><b>${v.main}</b><span>${esc(d.name)} · ${v.main}/${RULES.main}</span><b class="${v.legal?'good':'warn'}">${v.legal?'✓':'!'}</b></button>
+    <button type="button" class="dp-mini" id="dpMini" title="Rozbalit balíček"><i>«</i><b>${v.main}</b><span>${esc(d.name)} · ${mTxt}</span><b class="${v.legal?'good':'warn'}">${v.legal?'✓':'!'}</b></button>
     <div class="dp-body">
       <div class="dp-sticky">
         <div class="dp-top">
@@ -1905,24 +2176,27 @@ function renderDeckPanel(){
           <button type="button" class="btn" id="dpCopyCode" ${v.main||L ? '' : 'disabled'}>⧉ Kopírovat kód</button>
           <button type="button" class="btn main dp-desk" id="dpDone2">Hotovo</button>
         </div>
-        <div class="dp-scount">Balíček <b>${v.main}/${RULES.main}</b> · Runy <b>${v.runes}/${RULES.runes}</b> · BF <b>${v.bfs}/${RULES.bfs}</b>${v.side?` · SB <b>${v.side}</b>`:''}${missN?` · <span class="dp-miss">chybí ${missN}</span>`:''}</div>
+        <div class="dp-scount">${pre?'Pre-Rift':'Balíček'} <b>${mTxt}</b> · Runy <b>${v.runes}/${R.runes}</b> · BF <b>${v.bfs}/${R.bfs}</b>${v.side?` · SB <b>${v.side}</b>`:''}${missN?` · <span class="dp-miss">chybí ${missN}</span>`:''}</div>
       </div>
       <div class="dp-head">
         ${legendThumb(L, 'bthumb')}
         <div>
           <h3 id="dpName" title="Přejmenovat">${esc(d.name)} <small>✎</small></h3>
-          <div class="muted">${L ? esc(L.name) : 'Legenda není vybraná'}${L?` <button type="button" class="link" data-rm="legend|">změnit</button>`:''}</div>
-          <div class="dc-dom">${(L?.dom||[]).map(x=>`<span class="dot" style="background:${DOMAIN_COLORS[x]||'#888'}"></span>${esc(x)}`).join(' ')}</div>
+          <div class="muted">${L ? esc(L.name) : pre && d.noLegend ? 'Bez legendy' : 'Legenda není vybraná'}${L || (pre && d.noLegend) ? ` <button type="button" class="link" data-rm="legend|">${L?'změnit':'vybrat'}</button>` : pre ? ' <button type="button" class="link" id="dpNoLeg">stavět bez legendy</button>' : ''}</div>
+          <div class="dc-dom">${(pre ? [] : L?.dom||[]).map(x=>`<span class="dot" style="background:${DOMAIN_COLORS[x]||'#888'}"></span>${esc(x)}`).join(' ')}</div>
           ${C ? `<div class="muted">★ Champion: ${esc(baseName(C.name))}</div>` : ''}
         </div>
       </div>
+      <div class="seg dp-seg" role="group" aria-label="Formát balíčku">${fmtBtns(d.format)}</div>
+      ${pre ? `<div class="domrow"><span class="muted">Barvy <b>${deckDoms(d).length}/${R.doms}</b></span><div class="chips">${DOMAIN_ORDER.filter(x=>x!=='Colorless').map(x=>`<button type="button" class="chip" data-dom="${esc(x)}" aria-pressed="${deckDoms(d).includes(x)}"><span class="dot" style="background:${DOMAIN_COLORS[x]||'#888'}"></span>${esc(x)}</button>`).join('')}</div></div>
+      <p class="muted">Aspoň 25 karet včetně championa, kopií kolik chceš. Barvy se doplní samy podle karet, nebo je vyber tady.</p>` : ''}
       <div class="seg dp-seg"><button type="button" data-target="main" aria-pressed="${!TO_SIDE}">Přidávat do balíčku</button><button type="button" data-target="side" aria-pressed="${TO_SIDE}">Do sideboardu</button></div>
       <div class="dp-sort"><span class="muted">Seřadit balíček</span><div class="seg" role="group" aria-label="Řazení karet v balíčku"><button type="button" data-dsort="energy" aria-pressed="${prefs.deckSort!=='curve'}" title="Podle ceny, pak abecedně">Cena</button><button type="button" data-dsort="curve" aria-pressed="${prefs.deckSort==='curve'}" title="Podle ceny, v každé ceně nejdřív unit, pak gear, pak spell; silnější unity první">Unit › Gear › Spell</button></div></div>
       <div class="tlegend"><span class="t-champ">Champion</span><span class="t-unit">Unit</span><span class="t-spell">Spell</span><span class="t-gear">Gear</span><span class="t-sig">Signature</span></div>
-      ${block('Hlavní balíček', 'main', RULES.main)}
-      ${block('Battlefieldy', 'bfs', RULES.bfs)}
-      ${block('Runy', 'runes', RULES.runes)}
-      ${block('Sideboard', 'side', RULES.side, true)}
+      ${block('Hlavní balíček', 'main', R.main)}
+      ${block('Battlefieldy', 'bfs', R.bfs)}
+      ${block('Runy', 'runes', R.runes)}
+      ${block(pre ? 'Sideboard (zbytek karet)' : 'Sideboard', 'side', R.side, true)}
       <h4 id="dpChecks">Kontrola pravidel</h4>
       <ul class="checks">${v.checks.map(x=>`<li class="${x.good?'good':x.soft?'soon':'warn'}"><span>${x.good?'✓':x.soft?'⚠':'!'}</span>${esc(x.text)}</li>`).join('')}</ul>
       <h4>Křivka cen <small>hlavní balíček</small></h4>
@@ -1932,6 +2206,7 @@ function renderDeckPanel(){
         <span>${Object.entries(doms).map(([x,n])=>`<span class="dot" style="background:${DOMAIN_COLORS[x]||'#888'}"></span>${esc(x)} ${n}`).join(' ')}</span>
       </div>
       <h4>Porovnání s kolekcí</h4>
+      ${pre ? '<p class="muted">Na Pre-Riftu se staví jen z karet, které tam otevřeš. ' + (isSealed(d.coll) ? 'Porovnává se s otevřenými kartami.' : 'Tohle porovnání je tu jen pro informaci. Karty, které jsi otevřel, zadáš přes „Sealed filtr“ nad kartami.') + ' Runy dodá obchod, proto se nepočítají.</p>' : ''}
       ${Object.keys(LIB.list).length > 1 ? `<label class="muted">Balíček stavím pro kolekci: <select id="dpColl" class="dpcoll">${Object.keys(LIB.list).map(id=>`<option value="${esc(id)}"${id===deckCollId(d)?' selected':''}>${esc(collName(id))}${id===LIB.main?' (moje)':''}</option>`).join('')}</select></label>` : ''}
       ${missN ? `<p class="muted">Chybí ti ${missN} ${plural(missN,'karta','karty','karet')}:</p><ul class="misslist">${miss.map(m=>`<li><b>${m.lack}×</b> ${esc(m.name)} <small>(máš ${m.have})</small></li>`).join('')}</ul>` : `<p class="good">✓ Všechny karty máš v kolekci – můžeš ho poskládat.</p>`}
       <div class="acts">
@@ -1941,6 +2216,7 @@ function renderDeckPanel(){
       </div>
     </div>`;
   P.scrollTop = keepScroll;
+  if($('dpNoLeg')) $('dpNoLeg').onclick = skipLegend;
   $('dpCollapse').onclick = () => setPanel(false);
   $('dpMini').onclick = () => setPanel(true);
   $('dpBar').onclick = () => { P.classList.add('expanded'); P.scrollTop = 0; document.body.classList.add('locked'); };
@@ -1950,9 +2226,17 @@ function renderDeckPanel(){
   $('dpCopyCode').onclick = () => { const {code, lost} = deckToCode(d); if(!code){ toast('Balíček je zatím prázdný.'); return; } copyText(code, lost.length ? `Deck kód zkopírován – chybí v něm: ${lost.join(', ')}` : 'Deck kód zkopírován.'); };
   if($('dpToChecks')) $('dpToChecks').onclick = () => $('dpChecks').scrollIntoView({behavior:'smooth', block:'start'});
   $('dpName').onclick = () => { const nm = prompt('Název balíčku:', d.name); if(nm && nm.trim()){ d.name = nm.trim().slice(0,40); touch(d); renderEditBar(); } };
-  P.querySelectorAll('[data-target]').forEach(b=>b.onclick=()=>{ TO_SIDE = b.dataset.target==='side'; renderDeckPanel(); });
+  P.querySelectorAll('[data-target]').forEach(b=>b.onclick=()=>{ TO_SIDE = b.dataset.target==='side'; if(pre) apply(); else renderDeckPanel(); });
+  P.querySelectorAll('[data-fmt]').forEach(b=>b.onclick=()=>{ if((d.format||'standard')===b.dataset.fmt) return; setFormat(d, b.dataset.fmt); touch(d); apply(); toast(pre ? 'Formát: Standard (40 karet)' : 'Formát: Pre-Rift (aspoň 25 karet, 3 barvy)'); });
+  P.querySelectorAll('[data-dom]').forEach(b=>b.onclick=()=>{
+    const x = b.dataset.dom, l = deckDoms(d);
+    if(l.includes(x)){ if(L && L.dom.includes(x)){ toast(`${x} je barva tvojí legendy, ta v balíčku musí být.`); return; } d.doms = l.filter(y=>y!==x); }
+    else if(l.length >= R.doms){ toast('Máš už 3 barvy – nejdřív klepnutím jednu zruš.'); return; }
+    else d.doms = [...l, x];
+    touch(d); apply();
+  });
   P.querySelectorAll('[data-dsort]').forEach(b=>b.onclick=()=>{ prefs.deckSort = b.dataset.dsort; save(PREFS_KEY, prefs); renderDeckPanel(); });
-  P.querySelectorAll('[data-rm]').forEach(b=>b.onclick=()=>{ const [sec,id] = b.dataset.rm.split('|'); removeFromDeck(sec, id); if(sec==='legend') renderEditBar(); });
+  P.querySelectorAll('[data-rm]').forEach(b=>b.onclick=()=>{ const [sec,id] = b.dataset.rm.split('|'); removeFromDeck(sec, id); if(sec==='legend'){ renderEditBar(); if(pre && P.classList.contains('expanded')){ P.classList.remove('expanded'); document.body.classList.remove('locked'); } } });
   P.querySelectorAll('[data-add]').forEach(b=>b.onclick=()=>{ const [sec,id] = b.dataset.add.split('|'); addToDeck(cardById(id), sec==='side'); });
   P.querySelectorAll('[data-champ]').forEach(b=>b.onclick=()=>{ d.champ = b.dataset.champ; touch(d); });
   P.querySelectorAll('[data-info]').forEach(b=>b.onclick=()=>openDetail(-1, cardById(b.dataset.info)));
@@ -1960,7 +2244,7 @@ function renderDeckPanel(){
   P.querySelectorAll('.dp-head .bthumb').forEach(b=>{ if(L){ b.dataset.hid = L.id; b.style.cursor = 'pointer'; b.onclick = () => openDetail(-1, L); } });
   $('dpExport').onclick = () => openExport(d);
   if($('dpColl')) $('dpColl').onchange = e => { d.coll = e.target.value; if(LIB.active !== d.coll) switchColl(d.coll); touch(d); };
-  $('dpDup').onclick = () => { const id = newDeck(d.name + ' (kopie)'); Object.assign(DECKS.list[id], JSON.parse(JSON.stringify({legend:d.legend, champ:d.champ, main:d.main, side:d.side, runes:d.runes, bfs:d.bfs}))); saveDecks(); exitEdit(false); enterEdit(id, true); toast('Balíček zduplikován – původní zůstal uložený.'); };
+  $('dpDup').onclick = () => { const id = newDeck(d.name + ' (kopie)'); Object.assign(DECKS.list[id], JSON.parse(JSON.stringify({...fmtFields(d), legend:d.legend, champ:d.champ, main:d.main, side:d.side, runes:d.runes, bfs:d.bfs}))); saveDecks(); exitEdit(false); enterEdit(id, true); toast('Balíček zduplikován – původní zůstal uložený.'); };
   $('dpDel').onclick = () => { if(!confirm(`Smazat balíček „${d.name}“?`)) return; delete DECKS.list[d.id]; saveDecks(); exitEdit(true); toast('Balíček smazán.'); };
 }
 
@@ -2063,13 +2347,16 @@ function openImport(){
     <textarea rows="8" id="ioIn" placeholder="CIAAAAAAAAAQCAAA…"></textarea>
     <label class="iolbl" for="ioName">Název (nepovinné)</label>
     <input id="ioName" type="text" placeholder="Podle legendy">
+    <label class="iolbl">Formát</label>
+    ${fmtSeg('standard')}
     <p class="warnp" id="ioErr" hidden></p>
     <div class="acts"><button type="button" class="btn main" id="ioGo">Importovat</button><button type="button" class="btn" id="ioClose">Zrušit</button></div>
   </div>`;
+  const fmt = bindFmt(dlg, 'standard');
   $('ioClose').onclick = () => dlg.close();
   $('ioGo').onclick = () => {
     if(!CARDS.length){ $('ioErr').hidden=false; $('ioErr').textContent='Databáze karet se ještě načítá, zkus to za chvilku.'; return; }
-    const r = importDeck($('ioIn').value, $('ioName').value.trim().slice(0,40));
+    const r = importDeck($('ioIn').value, $('ioName').value.trim().slice(0,40), fmt());
     if(r.error){ $('ioErr').hidden=false; $('ioErr').textContent=r.error; return; }
     dlg.close(); enterEdit(r.id, true);
     toast(r.unknown.length ? `Importováno. Nenašel jsem: ${r.unknown.slice(0,4).join(', ')}${r.unknown.length>4?'…':''}` : 'Balíček importován.');
